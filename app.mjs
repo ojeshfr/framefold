@@ -1,4 +1,4 @@
-import {drawPhoto, exportPhoto, photoSize, samplePhoto, GLITCH_STYLES, glitchLayout} from './photo.mjs?v=4';
+import {drawPhoto, exportPhoto, photoSize, samplePhoto} from './photo.mjs?v=6';
 import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats} from './video.mjs';
 
 const $ = id => document.getElementById(id);
@@ -47,7 +47,7 @@ if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(ca
 else window.addEventListener('resize',fitPreview);
 const defaults = {
   video: () => ({start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,resolution:'720',repeats:1,format:'auto'}),
-  photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent',glitchSeed:null,glitchStyle:'auto',glitchIntensity:70})
+  photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
 };
 const sessions = {
   video:{source:null,name:'Untitled video',settings:defaults.video(),time:0},
@@ -139,19 +139,16 @@ function buildInspector() {
       '<p class="mini-note">Silent loops up to 45 seconds. Resolution sets the short edge; the long edge is limited to 1,920 px.</p>';
     advanced=frame+section('Motion',motion)+section('Export settings',output);
   }else{
-    const looks=['Original','Crisp','Warm','Noir','Glitchcore'];
-    const presets='<div class="control-group looks"><p class="label">Look</p><div class="segmented" style="--count:5" aria-label="Color preset" role="group">'+looks.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>';
+    const looks=['Original','Crisp','Warm','Noir'];
+    const presets='<div class="control-group looks"><p class="label">Look</p><div class="segmented" style="--count:4" aria-label="Color preset" role="group">'+looks.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>';
     essentials=presets+aspect;
     const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
-    const finish=range('Glitch intensity','glitchIntensity',0,100,1)+range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
+    const finish=range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
     const output=segment('Format','format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']])+select('Long edge','resolution',[['full','Full size'],['720','720 px'],['1080','1080 px'],['1440','1440 px']])+range('Quality','quality',.1,1,.01);
     advanced=frame+section('Light and color',light)+section('Effects',finish)+section('Export settings',output);
   }
   $('inspector-controls').innerHTML=essentials;
   $('advanced-controls').innerHTML=advanced;
-  $('glitch-tools').innerHTML=mode==='photo'?
-    select('Glitch style','glitchStyle',[['auto','Random style'],...GLITCH_STYLES.map(s=>[s.id,s.name])])+
-    '<button id="shuffle-glitch" type="button" class="button secondary">Shuffle</button>':'';
   $('precise-trim').hidden=mode!=='video';
   syncInspector();syncDisabled();
 }
@@ -162,20 +159,7 @@ function syncInspector() {
     if(String(el.value)!==String(settings[el.dataset.key]))el.value=settings[el.dataset.key];
     const out=$('val-'+el.dataset.key);if(out)out.textContent=numberText(el.dataset.key,settings[el.dataset.key]);
   });
-  const glitchActive=Number.isInteger(settings.glitchSeed);
-  inspector.querySelectorAll('[data-preset]').forEach(el=>{
-    const isGlitch=el.dataset.preset==='Glitchcore';
-    el.setAttribute('aria-pressed',String(isGlitch?glitchActive:!glitchActive&&preset===el.dataset.preset));
-    if(isGlitch)el.setAttribute('aria-label',glitchActive?'Glitchcore look selected':'Apply a random Glitchcore look');
-  });
-  $('glitch-tools').hidden=!glitchActive;
-  if(glitchActive){
-    const family=glitchLayout(settings.glitchSeed,settings.glitchStyle).name;
-    const auto=$('ctl-glitchStyle')?.querySelector('option[value="auto"]');
-    if(auto)auto.textContent=settings.glitchStyle==='auto'?'Random: '+family:'Random style';
-    $('shuffle-glitch').setAttribute('aria-label',settings.glitchStyle==='auto'?'Shuffle to a different Glitchcore style':'Shuffle the '+family+' effect');
-  }
-  const intensity=inspector.querySelector('[data-group="glitchIntensity"]');if(intensity)intensity.hidden=!glitchActive;
+  inspector.querySelectorAll('[data-preset]').forEach(el=>el.setAttribute('aria-pressed',String(preset===el.dataset.preset)));
   const stretch=inspector.querySelector('[data-group="stretch"]'); if(stretch)stretch.hidden=settings.fit!=='stretch';
   const quality=inspector.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
   if($('rotation-label'))$('rotation-label').textContent='Rotate '+settings.rotation+'°';
@@ -363,7 +347,7 @@ async function openMedia(file=null){
 function setSetting(key,value){
   const settings=activeSettings();
   if(mode==='video'&&playing)stopPlayback();
-  if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality','glitchIntensity'].includes(key))value=Number(value);
+  if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality'].includes(key))value=Number(value);
   settings[key]=value;
   if(mode==='video'&&settings.format==='gif'&&settings.fps>30)settings.fps=30;
   if(mode==='photo'&&['brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette'].includes(key))preset='';
@@ -379,13 +363,8 @@ function choosePreset(name) {
     Noir:{brightness:100,contrast:127,saturation:0,warmth:0,sepia:0,blur:0,exposure:0,vignette:25}
   };
   const settings=activeSettings();
-  if(name==='Glitchcore'){
-    let seed=crypto.getRandomValues(new Uint32Array(1))[0];
-    const prev=settings.glitchSeed;
-    if(!Number.isInteger(prev)){Object.assign(settings,looks.Original);settings.glitchStyle='auto';}
-    else if(seed===prev||(settings.glitchStyle==='auto'&&seed%GLITCH_STYLES.length===prev%GLITCH_STYLES.length))seed=(seed+1)>>>0;
-    settings.glitchSeed=seed;
-  }else{if(!looks[name])return;Object.assign(settings,looks[name]);settings.glitchSeed=null;}
+  if(!Object.hasOwn(looks,name))return;
+  Object.assign(settings,looks[name]);
   preset=name;compare=false;syncInspector();syncMeta();requestRender();
 }
 function seekTo(v){
@@ -460,8 +439,7 @@ function cancelExport() {
 inspector.addEventListener('click',event=>{
   const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
   if(el.dataset.key!==undefined){setSetting(el.dataset.key,el.dataset.val);return;}
-  if(el.id==='shuffle-glitch'){choosePreset('Glitchcore');return;}
-  if(el.dataset.preset){if(el.dataset.preset!=='Glitchcore'||!Number.isInteger(activeSettings().glitchSeed))choosePreset(el.dataset.preset);return;}
+  if(el.dataset.preset){choosePreset(el.dataset.preset);return;}
   if(el.id==='rotate')setSetting('rotation',(activeSettings().rotation+90)%360);
   if(el.id==='mirror')setSetting('mirror',!activeSettings().mirror);
 });

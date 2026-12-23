@@ -9,7 +9,7 @@ A local-first photo and motion studio. Reframe footage, turn clips into reversib
 Open a file, make the basic edits, and export. Advanced controls stay out of the way until needed.
 
 - Video: trim and scrub, play forward or reverse, bounce, vary speed and turnaround, select repeats, frame rate and export size, rotate and mirror.
-- Photo: crop, contain or stretch to common social aspect ratios, rotate and mirror, adjust light and color, apply presets, and compare with the original. Glitchcore turns your photo into a seeded Y2K poster across six distinct visual families: Acid Chrome, CRT Cybergrunge, Vaporwave, Xerox Riot, Datamosh and Cyber Manga. Choose a style or let Random pick one; Shuffle regenerates the look, and Export preserves the current design.
+- Photo: crop, contain or stretch to common social aspect ratios, rotate and mirror, adjust light and color, apply presets, and compare with the original.
 - Export: PNG, JPEG and WebP for photos; GIF and browser-supported MP4/WebM for video, with progress and cancellation.
 - Local import and original generated demo media. No uploads, account, backend or external CDN. Media is decoded and rendered in your browser; the static website itself is served from GitHub Pages.
 
