@@ -18,7 +18,7 @@
 <meta name="description" content="Framefold is a local-first studio for shaping video loops and photographs, right in your browser.">
 <title>Framefold | Video &amp; photo studio</title>
 <link rel="icon" type="image/svg+xml" href="./logo.svg">
-<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -71,7 +71,7 @@
 </div>
 
 </section>
-<section class="inspector" aria-label="Edit media" hidden><div id="inspector-controls"></div>
+<section class="inspector" aria-label="Edit media" hidden><div id="inspector-controls"></div><div id="glitch-tools" class="glitch-tools" hidden></div>
 <details id="advanced" class="advanced"><summary>Advanced</summary><div class="advanced-body">
 <section id="precise-trim" class="control-section"><h3>Precise trim</h3><div class="timeline-foot"><label>In <input id="trim-start" type="number" min="0" max="1" step=".01" value="0" disabled aria-label="Trim start seconds"><span>s</span></label><label>Out <input id="trim-end" type="number" min="0" max="1" step=".01" value="1" disabled aria-label="Trim end seconds"><span>s</span></label></div></section>
 <div id="advanced-controls"></div></div></details></section>
@@ -80,5 +80,5 @@
 </div>
 <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title"><div class="dialog-head"><svg aria-hidden="true"><use href="#i-export"/></svg><h2 id="export-title">Preparing export</h2></div><p id="export-description">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><button id="cancel-export" type="button" class="button secondary">Cancel</button><a id="save-file" class="button primary" hidden>Save file</a><button id="done-export" type="button" class="button secondary" hidden>Done</button></dialog>
 <noscript><div class="noscript">Framefold needs JavaScript to edit media on your device.</div></noscript>
-<script type="module" src="./app.mjs"></script>
+<script type="module" src="./app.mjs?v=4"></script>
 </body></html>

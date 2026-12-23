@@ -256,215 +256,370 @@ export async function samplePhoto() {
   const texture=ctx.getImageData(0,0,w,h),p=texture.data;
   for(let i=0;i<p.length;i+=4){const n=(rand()-.5)*11;p[i]+=n;p[i+1]+=n;p[i+2]+=n;}
   ctx.putImageData(texture,0,0);
-  const blob=await canvasBlob(canvas,'image/png',1);
-  const url=URL.createObjectURL(blob);
-  const image=new Image();
-  return new Promise((resolve,reject)=>{
-    image.onload=()=>{URL.revokeObjectURL(url);resolve(image);};
-    image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('The sample could not be loaded.'));};
-    image.src=url;
-  });
+  function decodeSample(url,release=null){
+    return new Promise((resolve,reject)=>{
+      const image=new Image();
+      let done=false;
+      const timer=setTimeout(()=>finish(new Error('Sample decoding timed out.')),6000);
+      function finish(err){
+        if(done)return;done=true;clearTimeout(timer);image.onload=null;image.onerror=null;
+        if(err){if(release)release();reject(err);}
+        else{
+          if(release)image.dispose=release;
+          resolve(image);
+        }
+      }
+      image.onload=()=>finish();
+      image.onerror=()=>finish(new Error('The sample could not be decoded.'));
+      image.src=url;
+      if(image.complete&&image.naturalWidth>0)finish();
+    });
+  }
+  try{
+    const data=canvas.toDataURL('image/png');
+    if(data==='data:,')throw new Error('Sample encoding failed.');
+    return await decodeSample(data);
+  }catch{
+    const blob=await canvasBlob(canvas,'image/png',1);
+    const url=URL.createObjectURL(blob);
+    return decodeSample(url,()=>URL.revokeObjectURL(url));
+  }
 }
 
 
-const GLITCH_PALETTES=[
-  {ink:[9,8,19],paper:[239,239,205],accent:[255,39,110],secondary:[0,234,255],signal:[232,255,31]},
-  {ink:[13,9,25],paper:[242,231,218],accent:[255,86,18],secondary:[28,201,255],signal:[248,33,218]},
-  {ink:[4,15,19],paper:[233,247,226],accent:[204,255,18],secondary:[255,32,120],signal:[0,214,255]},
-  {ink:[11,8,22],paper:[244,235,228],accent:[29,220,255],secondary:[251,24,177],signal:[255,119,30]}
-];
-function glitchPaletteCSS(a){return 'rgb('+a.join(',')+')';}
+
+export const GLITCH_STYLES=Object.freeze([
+  {id:'acid-chrome',name:'Acid Chrome',palette:[[8,13,12],[231,255,221],[190,255,0],[46,210,255],[255,115,0]]},
+  {id:'crt-noise',name:'CRT Cybergrunge',palette:[[5,16,11],[222,251,203],[255,40,48],[49,255,113],[245,242,113]]},
+  {id:'vaporwave',name:'Vaporwave',palette:[[37,20,66],[255,235,224],[255,103,169],[99,222,255],[204,178,255]]},
+  {id:'xerox',name:'Xerox Riot',palette:[[10,10,10],[246,239,218],[219,19,35],[110,110,104],[232,229,214]]},
+  {id:'datamosh',name:'Datamosh',palette:[[2,5,17],[221,252,248],[248,17,232],[0,231,255],[247,255,8]]},
+  {id:'manga',name:'Cyber Manga',palette:[[13,12,31],[255,247,213],[247,26,117],[0,217,242],[255,224,0]]}
+]);
+const cssColor=(a)=>'rgb('+a.join(',')+')';
 function glitchHash(a,b,seed){
   let x=(Math.imul(a+1,0x9e3779b1)^Math.imul(b+1,0x85ebca6b)^seed)|0;
   x=Math.imul(x^(x>>>16),0x7feb352d);x=Math.imul(x^(x>>>15),0x846ca68b);
   return ((x^(x>>>16))>>>0)/4294967296;
 }
-// All composition decisions depend on this seed, not on the output resolution or frame count.
-export function glitchLayout(seed){
-  const rand=seeded(Number(seed)|0);
+export function glitchLayout(seed,style='auto'){
+  const key=Number(seed)>>>0;
+  const spec=GLITCH_STYLES.find(s=>s.id===style)||GLITCH_STYLES[key%GLITCH_STYLES.length];
+  const rand=seeded(key^0x3a697f15);
   const between=(a,b)=>a+(b-a)*rand();
-  const palette=GLITCH_PALETTES[Math.floor(rand()*GLITCH_PALETTES.length)];
-  const bands=Array.from({length:13},()=>({
-    y:between(.03,.95),height:between(.007,.055),offset:(rand()<.5?-1:1)*between(.012,.095),
-    grade:rand()<.36?'copy':rand()<.35?'tint':'split',mosaic:rand()<.38,split:between(.003,.021)
-  }));
-  const bars=Array.from({length:16},()=>({x:rand(),y:rand(),w:between(.013,.14),h:between(.002,.018),tone:Math.floor(rand()*4)}));
-  const halftones=Array.from({length:3},()=>({x:between(.02,.75),y:between(.07,.78),w:between(.13,.31),h:between(.11,.24),angle:between(0,1),bright:rand()>.55}));
+  const bands=Array.from({length:15},()=>({y:between(.02,.96),height:between(.008,.074),offset:(rand()<.5?-1:1)*between(.02,.19),split:between(.003,.028),mode:Math.floor(rand()*4)}));
+  const tiles=Array.from({length:72},()=>({x:between(-.28,.28),y:between(-.15,.15),mode:Math.floor(rand()*5),amount:rand()}));
+  const marks=Array.from({length:36},()=>({x:rand(),y:rand(),w:between(.012,.24),h:between(.003,.06),tone:Math.floor(rand()*4)}));
   const serial=String(Math.floor(rand()*100)).padStart(2,'0')+'/'+String(Math.floor(rand()*1000)).padStart(3,'0');
-  const registration=Array.from({length:25},()=>between(.10,.95));
-  return {palette,bands,bars,halftones,serial,registration,
-    flip:rand()>.5,header:rand()>.5,scanRows:Math.floor(between(132,216)),salt:Math.floor(rand()*2147483647),
-    grade:between(.15,.38),channelShift:between(.003,.012),graphic:rand()<.3?'split':'edge'};
+  const [ink,paper,accent,secondary,signal]=spec.palette;
+  return {family:spec.id,name:spec.name,palette:{ink,paper,accent,secondary,signal},bands,tiles,marks,serial,
+    flip:rand()>.5,header:rand()>.5,phase:rand()*Math.PI*2,scanRows:Math.floor(between(142,230)),salt:Math.floor(rand()*2147483647),layout:Math.floor(rand()*3)};
 }
-function glitchText(s,fallback){
+function glitchLabel(s,fallback){
   const clean=typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,'').trim():'';
   return clean ? Array.from(clean).slice(0,24).join('') : fallback;
 }
-function glitchPoster(sctx,w,h,layout,strength,label,data) {
-  const p=layout.palette,ink=glitchPaletteCSS(p.ink),paper=glitchPaletteCSS(p.paper);
-  const accent=glitchPaletteCSS(p.accent),second=glitchPaletteCSS(p.secondary),signal=glitchPaletteCSS(p.signal);
-  const colors=[accent,second,signal,ink];
-  const short=Math.min(w,h),unit=Math.max(1,short*.007);
-  // Registration drops and tiny horizontal data fragments are scattered, not placed over the central face.
-  sctx.save();
-  sctx.globalAlpha=.14+.72*strength;
-  for(let i=0;i<layout.bars.length;i++){
-    const b=layout.bars[i];
-    if(i>4+Math.round(strength*11))break;
-    const x=b.x<.5 ? b.x*.62*w : (.68+(b.x-.5)*.64)*w;
-    const y=b.y*h;
-    sctx.fillStyle=colors[b.tone];
-    sctx.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w*b.w*strength),Math.max(1,Math.ceil(b.h*h*strength)));
-  }
-  // Screen-printed dot patches with luma-sensitive dot weights.
-  const step=Math.max(5,Math.round(short*.0105));
-  sctx.globalAlpha=.16+.50*strength;
-  for(const patch of layout.halftones){
-    const x0=Math.floor(patch.x*w),y0=Math.floor(patch.y*h);
-    const x1=Math.min(w,x0+Math.floor(patch.w*w)),y1=Math.min(h,y0+Math.floor(patch.h*h));
-    sctx.beginPath();
-    for(let y=y0,row=0;y<y1;y+=step,row++){
-      for(let x=x0+(row%2)*step/2;x<x1;x+=step){
-        const sx=clamp(Math.round(x),0,w-1),sy=clamp(y,0,h-1);
-        const i=(sy*w+sx)*4,l=.213*data[i]+.715*data[i+1]+.072*data[i+2];
-        const t=patch.bright?l/255:1-l/255;
-        const rad=step*(.12+.34*t)*Math.min(1,strength*1.35);
-        sctx.moveTo(x+rad,y);sctx.ellipse(x,y,rad,rad*.82,patch.angle,0,Math.PI*2);
+function mix(a,b,t){return a+(b-a)*t}
+function lumaAt(src,w,h,x,y){
+  const i=(clamp(y|0,0,h-1)*w+clamp(x|0,0,w-1))*4;
+  return .213*src[i]+.715*src[i+1]+.072*src[i+2];
+}
+function renderPixels(src,out,w,h,plan,s,seed){
+  const type=plan.family,p=plan.palette,contrast=1+.75*s,blend=Math.pow(s,.57),salt=plan.salt;
+  const dx=1/w,dy=1/h,short=Math.min(w,h);
+  const ink=p.ink,paper=p.paper;
+  const bandWeight=type==='datamosh'?1.4:type==='crt-noise'?1.05:type==='acid-chrome'?.28:type==='manga'?.28:.12;
+  const edgeStep=Math.max(1,Math.round(short*.002));
+  for(let y=0;y<h;y++){
+    const ny=(y+.5)*dy,row=y*w*4,gy=Math.floor(ny*400);
+    let band=null;
+    for(let j=0;j<plan.bands.length;j++){
+      const b=plan.bands[j];if(j>(type==='datamosh'?14:8))break;
+      if(ny>=b.y&&ny<b.y+b.height*s){band=b;break;}
+    }
+    const shift=band?Math.round(band.offset*w*s*bandWeight):0;
+    const split=Math.round((band?band.split:.003)*w*s*(type==='crt-noise'?1.5:type==='datamosh'?2:.25));
+    const scan=type==='crt-noise'?(Math.floor(ny*plan.scanRows*2)%2?1-.50*s:1):type==='datamosh'?(Math.floor(ny*105)%2?1-.11*s:1):1;
+    for(let x=0;x<w;x++){
+      const nx=(x+.5)*dx,gx=Math.floor(nx*512);
+      const hash=glitchHash(gx,gy,salt),noise=(hash-.5)*((type==='xerox'?95:type==='crt-noise'?60:type==='datamosh'?40:15)*s);
+      let sx=clamp(x+shift,0,w-1),sy=y,tile=null;
+      if(type==='datamosh'){
+        const cx=Math.min(8,Math.floor(nx*9)),cy=Math.min(7,Math.floor(ny*8));
+        tile=plan.tiles[cy*9+cx];
+        if(tile.amount<.68*s){
+          sx=clamp(x+Math.round(tile.x*w*s),0,w-1);
+          sy=clamp(y+Math.round(tile.y*h*s),0,h-1);
+          if(tile.mode===1||tile.mode===3){
+            const b=Math.max(2,Math.round(short*(tile.mode===1?.021:.048)));
+            sx=clamp(Math.floor(sx/b)*b,0,w-1);sy=clamp(Math.floor(sy/b)*b,0,h-1);
+          }else if(tile.mode===4)sy=clamp(Math.floor(sy/(h/32))*(h/32)|0,0,h-1);
+        }
       }
+      const i=(sy*w+sx)*4,ri=(sy*w+clamp(sx+split,0,w-1))*4,bi=(sy*w+clamp(sx-split,0,w-1))*4;
+      const sr=src[i],sg=src[i+1],sb=src[i+2],lv=.213*sr+.715*sg+.072*sb;
+      const l=clamp((lv-127.5)*contrast+127.5,0,255)/255,q=Math.round(l*5)/5;
+      let r=sr,g=sg,b=sb;
+      switch(type){
+        case 'acid-chrome': {
+          // A nonlinear solarized silver ramp produces genuine metallic highlight reversals.
+          const chrome=(.5+.5*Math.cos((l*2.7+.08)*Math.PI*2));
+          const silver=clamp(.15+.58*l+.58*chrome,0,1);
+          r=13+230*silver;g=20+230*silver;b=20+219*silver;
+          const pulse=Math.pow(1-Math.abs(silver-.48),5)*.37;
+          r=mix(r,p.accent[0],pulse);g=mix(g,p.accent[1],pulse);b=mix(b,p.accent[2],pulse);
+          if(plan.layout===1){
+            const t=clamp((silver-.25)*1.1,0,1);
+            r=mix(8,198,t);g=mix(18,255,t);b=mix(10,22,t);
+          }else if(plan.layout===2){
+            const t=Math.pow(Math.max(0,1-Math.abs(silver-.65)*2),2);
+            r=mix(r,255,t*.73);g=mix(g,94,t*.52);b=mix(b,22,t*.57);
+          }
+          if(band&&band.mode===2){r=mix(r,p.accent[0],.48);g=mix(g,p.accent[1],.48);b=mix(b,p.accent[2],.48)}
+          break;
+        }
+        case 'crt-noise':{
+          // Split phosphor channels: dark green screen, red bleeding ghosts, broken chroma.
+          r=clamp((src[ri]-80)*1.73+32,0,255)*.86;
+          g=clamp(l*212+src[i+1]*.42,0,255);b=l*88+src[bi+2]*.24;
+          if(band&&band.mode===0){r=255-l*65;g=l*104;b=20+l*32}
+          if(band&&band.mode===2){r=l*31;g=255-l*58;b=l*88}
+          if(hash>.992){r=255;g=255;b=220}
+          break;
+        }
+        case 'vaporwave':{
+          // Soft posterized pastel shadows and iridescent highlights; no hard CRT bands.
+          const t=clamp(Math.pow(l,.7),0,1),hue=.5+.5*Math.sin(plan.phase+nx*4+ny*5+l*4);
+          const low=[48+28*hue,18+38*hue,91+50*hue],high=[255,216+40*hue,238-30*hue];
+          r=mix(low[0],high[0],t);g=mix(low[1],high[1],t);b=mix(low[2],high[2],t);
+          const pastel=.22;r=mix(r,sr,pastel);g=mix(g,sg,pastel);b=mix(b,sb,pastel);
+          break;
+        }
+        case 'xerox':{
+          // Dense stochastic photocopy ink with deliberately crushed paper whites.
+          const d=glitchHash(gx>>2,gy>>2,salt^0x163b);
+          const k=l+(d-.5)*.24;
+          const v=k<.29?0:k>.70?1:Math.round(clamp((k-.25)*2,0,1)*3)/3;
+          r=mix(ink[0],paper[0],v);g=mix(ink[1],paper[1],v);b=mix(ink[2],paper[2],v);
+          break;
+        }
+        case 'datamosh':{
+          const contrast=1.45,ls=lv;
+          r=clamp(ls+(src[ri]-ls)*2.3,0,255);g=clamp(ls+(sg-ls)*2.3,0,255);b=clamp(ls+(src[bi+2]-ls)*2.3,0,255);
+          r=(r-128)*contrast+128;g=(g-128)*contrast+128;b=(b-128)*contrast+128;
+          if(tile&&tile.amount<.68*s){
+            if(tile.mode===0)[r,g,b]=[b,r,g];else if(tile.mode===2)[r,g,b]=[g,b,r];
+            else if(tile.mode===3){r=mix(r,p.accent[0],.5);b=mix(b,p.secondary[2],.55)}
+          }
+          if(band&&band.mode===3){r=255-r;g=255-g;b=255-b}
+          break;
+        }
+        case 'manga':{
+          // Comic contour ink and reduced color plates based on image intensity and chroma.
+          const edge=Math.abs(lumaAt(src,w,h,sx-edgeStep,sy)-lumaAt(src,w,h,sx+edgeStep,sy))+Math.abs(lumaAt(src,w,h,sx,sy-edgeStep)-lumaAt(src,w,h,sx,sy+edgeStep));
+          const contour=clamp((edge-15)/56,0,1)*.94;
+          r=clamp((sr-lv)*1.8+q*255,0,255);g=clamp((sg-lv)*1.8+q*255,0,255);b=clamp((sb-lv)*1.8+q*255,0,255);
+          if(q<.34){r=mix(r,17,.65);g=mix(g,20,.65);b=mix(b,42,.65)}else if(q>.65){r=mix(r,255,.30);g=mix(g,247,.30);b=mix(b,213,.30)}
+          r=mix(r,ink[0],contour);g=mix(g,ink[1],contour);b=mix(b,ink[2],contour);break;
+        }
+      }
+      const o=row+x*4;
+      const intensityNoise=noise*(type==='vaporwave'?.22:1);
+      out[o]=(mix(src[o],r,blend)+intensityNoise)*scan;
+      out[o+1]=(mix(src[o+1],g,blend)+intensityNoise)*scan;
+      out[o+2]=(mix(src[o+2],b,blend)+intensityNoise)*scan;
+      out[o+3]=255;
     }
-    sctx.fillStyle=patch.bright?paper:ink;sctx.fill();
   }
-  if(strength>.25){
-    const alpha=Math.min(1,(strength-.20)*1.65);
-    sctx.globalAlpha=alpha;
-    const margin=short*.045;
-    const railWidth=Math.max(2,short*.011);
-    // Side rail with misregistration and a second offset stripe.
-    sctx.fillStyle=accent;
-    const rail=layout.flip?w-margin-railWidth:margin;
-    sctx.fillRect(rail,h*.085,railWidth,h*.43);
-    sctx.fillStyle=second;
-    sctx.fillRect(rail+(layout.flip?-2:2)*railWidth,h*.15,railWidth,h*.12);
-    // Type sits at a deliberate edge, echoing offset-printed experimental poster titles.
-    const blockW=Math.min(w*.82,Math.max(short*.57,short*.067*Array.from(label).length));
-    const blockH=Math.max(short*.137,h*.075);
-    const bx=layout.flip?w-margin-blockW:margin;
-    const by=layout.header?margin:h-margin-blockH;
-    const offset=short*.013;
-    sctx.fillStyle=second;sctx.fillRect(bx-offset,by+offset,blockW,blockH);
-    sctx.fillStyle=ink;sctx.fillRect(bx,by,blockW,blockH);
-    sctx.fillStyle=accent;sctx.fillRect(bx,by,Math.max(2,blockW*.028),blockH);
-    const maxText=blockW-short*.07;
-    const fontSize=Math.min(short*.17,blockH*.76);
-    sctx.font='900 '+Math.max(8,Math.floor(fontSize))+'px Arial Black, Arial, sans-serif';
-    sctx.textAlign=layout.flip?'right':'left';sctx.textBaseline='middle';
-    sctx.fillStyle=paper;
-    sctx.fillText(label,layout.flip?bx+blockW-short*.028:bx+short*.032,by+blockH*.53,maxText);
-    // Opposite edge: one restrained bar-code motif plus a tiny plain serial.
-    const bw=Math.min(w*.36,short*.43),bh=short*.048,barX=layout.flip?margin:w-margin-bw;
-    const barY=layout.header?h-margin-bh:margin;
-    sctx.fillStyle=signal;sctx.fillRect(barX,barY,bw,bh+short*.036);
-    const cell=bw/layout.registration.length;
-    sctx.fillStyle=ink;
-    for(let i=0;i<layout.registration.length;i++){
-      const r=layout.registration[i];
-      sctx.fillRect(barX+cell*i+cell*.13,barY+bh*.10,Math.max(.6,cell*r*.76),bh*.80);
-    }
-    sctx.font='700 '+Math.max(8,Math.floor(short*.024))+'px monospace';
-    sctx.textAlign='right';sctx.textBaseline='bottom';
-    sctx.fillText(layout.serial+'  //',barX+bw-cell*.45,barY+bh+short*.032,bw-cell);
-    // Print registration crosses, placed at two corners and built from straight line segments.
-    sctx.strokeStyle=paper;sctx.lineWidth=Math.max(1,unit*.44);
-    for(const [x,y] of [[margin*.55,margin*.55],[w-margin*.55,h-margin*.55]]){
-      sctx.beginPath();sctx.moveTo(x-unit*1.6,y);sctx.lineTo(x+unit*1.6,y);sctx.moveTo(x,y-unit*1.6);sctx.lineTo(x,y+unit*1.6);sctx.stroke();
+}
+function textAt(ctx,label,x,y,maxW,size,fill,opts={}){
+  ctx.save();
+  ctx.font=(opts.font||'900')+' '+Math.max(8,size|0)+'px '+(opts.face||'Arial Black, Arial, sans-serif');
+  ctx.textAlign=opts.align||'left';ctx.textBaseline=opts.baseline||'middle';
+  if(opts.stroke){ctx.lineJoin='round';ctx.strokeStyle=opts.stroke;ctx.lineWidth=opts.width||Math.max(1,size*.035);ctx.strokeText(label,x,y,maxW)}
+  ctx.fillStyle=fill;ctx.fillText(label,x,y,maxW);ctx.restore();
+}
+function rect(ctx,x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+function ellipse(ctx,x,y,rx,ry,rot,fill,stroke,line){ctx.beginPath();ctx.ellipse(x,y,Math.max(.1,rx),Math.max(.1,ry),rot,0,Math.PI*2);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=line||1;ctx.stroke()}}
+function poly(ctx,points,color,stroke,line=1){ctx.beginPath();for(let i=0;i<points.length;i++)i?ctx.lineTo(...points[i]):ctx.moveTo(...points[i]);ctx.closePath();if(color){ctx.fillStyle=color;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=line;ctx.stroke()}}
+function line(ctx,x,y,x2,y2,color,width=1){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+function barcode(ctx,plan,x,y,w,h,color,bg){
+  if(bg)rect(ctx,x,y,w,h,bg);
+  let cell=w/38;for(let i=0;i<38;i++){const n=glitchHash(i,3,plan.salt);if(n>.18)rect(ctx,x+i*cell,y,Math.max(.5,cell*(.23+n*.61)),h,color)}
+}
+function frame(ctx,x,y,w,h,color,stroke){ctx.strokeStyle=color;ctx.lineWidth=stroke;ctx.strokeRect(x,y,w,h)}
+function inset(ctx,w,h,source,box,filter='none'){
+  if(!ctx.canvas)return;
+  const sx=Math.floor(source.x*w),sy=Math.floor(source.y*h),sw=Math.max(1,Math.floor(source.w*w)),sh=Math.max(1,Math.floor(source.h*h));
+  ctx.save();
+  if(typeof ctx.filter==='string')ctx.filter=filter;
+  ctx.drawImage(ctx.canvas,sx,sy,sw,sh,box.x,box.y,box.w,box.h);
+  ctx.restore();
+}
+function halftone(ctx,data,w,h,box,step,shade,bright=false){
+  ctx.save();ctx.beginPath();
+  for(let yy=Math.floor(box.y*h),row=0;yy<Math.min(h,(box.y+box.h)*h);yy+=step,row++){
+    for(let xx=Math.floor(box.x*w)+(row%2)*step/2;xx<Math.min(w,(box.x+box.w)*w);xx+=step){
+      const val=lumaAt(data,w,h,xx,yy)/255,rad=(.09+.43*(bright?val:1-val))*step;
+      ctx.moveTo(xx+rad,yy);ctx.ellipse(xx,yy,rad,rad*.82,0,0,Math.PI*2);
     }
   }
-  sctx.restore();
+  ctx.fillStyle=shade;ctx.fill();ctx.restore();
+}
+function drawComposition(ctx,w,h,plan,s,label,data){
+  const p=plan.palette,ink=cssColor(p.ink),paper=cssColor(p.paper),accent=cssColor(p.accent),second=cssColor(p.secondary),signal=cssColor(p.signal);
+  const d=Math.min(w,h),m=d*.04,unit=Math.max(1,d*.0056),a=Math.min(1,s*1.3);
+  const side=plan.flip?1:0;
+  ctx.save();ctx.globalAlpha=a;
+  switch(plan.family){
+    case 'acid-chrome':{
+      // Flyer-like chrome plate: abstract orbital chrome geometry, fluorescent type and negative-space anchors.
+      const mx=side?w*.77:w*.24,my=plan.header?h*.22:h*.75;
+      let ring=ctx.createLinearGradient(mx-d*.25,my-d*.2,mx+d*.3,my+d*.26);
+      ring.addColorStop(0,'#060b09');ring.addColorStop(.20,'#e2f4e6');ring.addColorStop(.39,'#576b67');ring.addColorStop(.51,'#f5ffee');ring.addColorStop(.67,'#152a26');ring.addColorStop(.85,'#d9f3e4');ring.addColorStop(1,'#0e1b17');
+      ellipse(ctx,mx,my,d*.29,d*.099,-.46,null,ring,d*.038);
+      ellipse(ctx,mx,my,d*.20,d*.073,.67,null,accent,d*.009);
+      ellipse(ctx,mx,my,d*.083,d*.083,0,ring,ink,d*.005);
+      const cx=side?w*.18:w*.82,cy=plan.header?h*.69:h*.24;
+      const points=[];for(let i=0;i<16;i++){const theta=i*Math.PI/8,rr=i%2?d*.022:d*.091;points.push([cx+Math.cos(theta)*rr,cy+Math.sin(theta)*rr])}
+      poly(ctx,points,accent,ink,unit);
+      rect(ctx,0,plan.header?h-d*.10:0,w,d*.10,ink);
+      textAt(ctx,label,side?w-m:m,plan.header?h-d*.054:d*.05,w-m*2,d*.113,accent,{align:side?'right':'left',font:'950',face:'Impact, Arial Black, sans-serif'});
+      ctx.globalAlpha=.7*a;
+      for(let i=0;i<6;i++)line(ctx,m+i*d*.027,plan.header?m:h-m-d*.06,m+i*d*.027,plan.header?m+d*.06:h-m,accent,unit);
+      barcode(ctx,plan,w-m-d*.19,plan.header?m:h-m-d*.05,d*.19,d*.05,ink,accent);
+      break;
+    }
+    case 'crt-noise':{
+      // Broken viewfinder gutters, neon warning fragments, tape skew and a small terminal strip.
+      const colors=[accent,second,signal,ink];
+      for(let i=0;i<24;i++){const b=plan.marks[i];const x=Math.floor(b.x*w),y=Math.floor(b.y*h);
+        if(i%3){ctx.globalAlpha=a*(.27+.45*b.y);rect(ctx,x,y,w*b.w,h*b.h*.38,colors[b.tone])}}
+      ctx.globalAlpha=a*.55;
+      frame(ctx,m,m,w-2*m,h-2*m,second,unit*.68);
+      for(const yy of [h*.23,h*.58])line(ctx,0,yy,w,yy,accent,unit*1.2);
+      ctx.globalAlpha=a;
+      const y=plan.header?m:h-d*.16;
+      rect(ctx,side?w*.42:0,y,w*.58,d*.117,ink);
+      rect(ctx,side?w*.42:0,y,w*.58,d*.012,accent);
+      textAt(ctx,label,side?w-m:m,y+d*.065,w*.53,d*.084,second,{align:side?'right':'left',font:'900',face:'monospace'});
+      const bx=side?m:w-m-d*.22,by=plan.header?h-m-d*.05:m;
+      barcode(ctx,plan,bx,by,d*.22,d*.05,ink,signal);
+      for(let i=0;i<5;i++)rect(ctx,bx,by-d*(i+1)*.011,d*.05*(i+1),unit*.6,second);
+      break;
+    }
+    case 'vaporwave':{
+      // A pastel virtual window, wireframe horizon and two luminous sun/moon discs.
+      const gy=plan.header?h*.57:h*.73,gx=side?w*.24:w*.76;
+      const sun=ctx.createLinearGradient(gx,gy-d*.43,gx,gy);
+      sun.addColorStop(0,'#fff2d1');sun.addColorStop(.47,accent);sun.addColorStop(1,'#a48aff');
+      ellipse(ctx,gx,gy-d*.20,d*.185,d*.185,0,sun,paper,unit);
+      ctx.globalAlpha=a*.58;
+      for(let i=0;i<9;i++)line(ctx,0,gy+Math.pow(i/8,1.8)*(h-gy),w,gy+Math.pow(i/8,1.8)*(h-gy),second,Math.max(.8,unit*.55));
+      for(let i=-5;i<=5;i++)line(ctx,w*.5+i*w*.028,gy,w*.5+i*w*.25,h,second,Math.max(.75,unit*.55));
+      ctx.globalAlpha=a*.85;
+      const px=side?w*.53:w*.07,py=h*.09,pw=w*.40,ph=d*.23;
+      rect(ctx,px+d*.014,py+d*.014,pw,ph,'rgba(41,22,68,.44)');
+      inset(ctx,w,h,{x:.25,y:.22,w:.50,h:.43},{x:px,y:py,w:pw,h:ph},'saturate(.65) hue-rotate(18deg)');
+      frame(ctx,px,py,pw,ph,paper,unit*.8);
+      rect(ctx,px,py,pw,d*.058,'rgba(255,231,247,.88)');
+      for(let i=0;i<3;i++)ellipse(ctx,px+d*.019+i*d*.026,py+d*.028,d*.008,d*.008,0,[accent,second,signal][i]);
+      textAt(ctx,label,px+pw*.5,py+ph*.62,pw-d*.032,d*.078,paper,{align:'center',font:'600 italic',face:'Georgia, Times New Roman, serif'});
+      textAt(ctx,'· '+plan.serial+' ·',px+pw*.5,py+ph*.83,pw-d*.02,d*.025,signal,{align:'center',font:'400',face:'monospace'});
+      break;
+    }
+    case 'xerox':{
+      // Deliberately monochrome xerographic zine: torn paper, diagonal slab and one red stamp.
+      ctx.globalAlpha=a*.80;
+      const y=plan.header?.19:.76;
+      const torn=[[0,(y-.07)*h]];for(let i=0;i<=28;i++){let x=i*w/28,dy=(glitchHash(i,6,plan.salt)-.5)*d*.024;torn.push([x,y*h+dy])}
+      torn.push([w,(y+.19)*h],[0,(y+.18)*h]);poly(ctx,torn,paper);
+      ctx.globalAlpha=a*.51;halftone(ctx,data,w,h,{x:side?.02:.64,y:plan.header?.46:.04,w:.34,h:.40},Math.max(4,d*.012|0),ink);
+      ctx.globalAlpha=a;
+      ctx.save();ctx.translate(w*.49,y*h+d*.059);ctx.rotate(side?-.055:.043);
+      textAt(ctx,label,0,0,w*.9,d*.21,ink,{align:'center',font:'950',face:'Impact, Arial Black, sans-serif'});
+      ctx.restore();
+      const stampX=side?m:w-m-d*.23,stampY=plan.header?h-m-d*.12:m;
+      ctx.save();ctx.translate(stampX+d*.115,stampY+d*.06);ctx.rotate(side?.1:-.1);
+      rect(ctx,-d*.115,-d*.06,d*.23,d*.12,accent);
+      textAt(ctx,'// '+plan.serial,0,0,d*.2,d*.037,paper,{align:'center',font:'900',face:'monospace'});
+      ctx.restore();
+      for(let i=0;i<4;i++)line(ctx,side?w-m-d*.20:m,stampY+(i+1)*d*.018,side?w-m:m+d*.20,stampY+(i+1)*d*.018,ink,unit);
+      break;
+    }
+    case 'datamosh':{
+      // Pixel-sorted mosaic with stacked monochrome contact-sheet frames and geometry fragments.
+      const px=side?m:w-m-d*.24,py=h*.10,pw=d*.24,ph=h*.22;
+      for(let i=0;i<3;i++){
+        const yy=py+i*(ph+m*.18),xx=px+(i%2)*d*.015;
+        const stripColor=[accent,second,signal][i];
+        ctx.globalAlpha=a*.79;rect(ctx,xx-unit,yy-unit,pw+2*unit,ph+2*unit,ink);
+        ctx.globalAlpha=a;
+        inset(ctx,w,h,{x:.28+i*.03,y:.23+i*.05,w:.40,h:.42},{x:xx,y:yy,w:pw,h:ph},i===1?'grayscale(1) contrast(1.45)':'saturate(1.3) contrast(1.1)');
+        frame(ctx,xx,yy,pw,ph,stripColor,unit*1.5);
+        ctx.globalAlpha=a*.36;
+        for(let k=0;k<11;k++){const q=glitchHash(k,i,plan.salt);rect(ctx,xx,yy+(k/11)*ph,pw*q,Math.max(unit,ph*.022),stripColor)}
+        // The real source remains visible beneath the projected grid.
+        for(let k=1;k<4;k++)line(ctx,xx+k*pw/4,yy,xx+k*pw/4,yy+ph,stripColor,unit*.35);
+      }
+      ctx.globalAlpha=a*.88;
+      const tx=side?w*.34:m,ty=plan.header?m:h-d*.106,tw=side?w*.66-m:w*.63;
+      rect(ctx,tx,ty,tw,d*.10,ink);rect(ctx,tx+d*.025,ty+d*.014,tw-d*.05,d*.011,second);
+      textAt(ctx,label,tx+tw*.5,ty+d*.064,tw-d*.06,d*.064,accent,{align:'center',font:'900',face:'monospace',stroke:second,width:unit*.55});
+      const colors=[accent,second,signal];for(let i=0;i<9;i++){const b=plan.marks[i];rect(ctx,b.x*w,b.y*h,w*b.w*.34,Math.max(1,b.h*h*.34),colors[i%3])}
+      break;
+    }
+    case 'manga':{
+      // Inked comics: radial speed lines, broken panel gutters, halftone corner and oversized caption burst.
+      const cx=w*.5,cy=h*.48;
+      ctx.globalAlpha=a*.56;
+      for(let i=0;i<48;i++){
+        const r=glitchHash(i,8,plan.salt),ang=i*Math.PI*2/48+(r-.5)*.035;
+        const cos=Math.cos(ang),sin=Math.sin(ang),distance=Math.min((w*.54)/Math.max(.001,Math.abs(cos)),(h*.54)/Math.max(.001,Math.abs(sin)));
+        const inner=distance*(.46+.35*r);line(ctx,cx+cos*inner,cy+sin*inner,cx+cos*distance,cy+sin*distance,ink,Math.max(.8,unit*(.35+r)));
+      }
+      halftone(ctx,data,w,h,{x:side?.71:.02,y:.06,w:.25,h:.30},Math.max(4,d*.014|0),ink);
+      ctx.globalAlpha=a*.93;frame(ctx,m*.6,m*.6,w-m*1.2,h-m*1.2,paper,unit*3);
+      frame(ctx,m*.9,m*.9,w-m*1.8,h-m*1.8,ink,unit*1.2);
+      const detailX=side?w-m-d*.22:m,detailY=plan.header?h-m-d*.25:m;
+      ctx.globalAlpha=a*.89;
+      rect(ctx,detailX-unit,detailY-unit,d*.22+unit*2,d*.19+unit*2,paper);
+      inset(ctx,w,h,{x:.35,y:.23,w:.25,h:.30},{x:detailX,y:detailY,w:d*.22,h:d*.19},'grayscale(1) contrast(1.9)');
+      frame(ctx,detailX,detailY,d*.22,d*.19,ink,unit);
+      const bx=side?w*.70:w*.30,by=plan.header?h*.22:h*.82,bw=Math.min(w*.43,d*.45),bh=d*.12;
+      const pts=[];for(let i=0;i<22;i++){const theta=i*Math.PI/11,rr=i%2?.76:1;pts.push([bx+Math.cos(theta)*bw*rr,by+Math.sin(theta)*bh*rr])}
+      ctx.globalAlpha=a;poly(ctx,pts,signal,ink,unit*1.5);
+      textAt(ctx,label,bx,by,bw*1.52,d*.083,accent,{align:'center',font:'900 italic',face:'Arial Black, Arial, sans-serif',stroke:ink,width:unit*2.0});
+      const tx=side?m:w-m-d*.28,ty=plan.header?h-m-d*.048:m;
+      rect(ctx,tx,ty,d*.28,d*.048,ink);textAt(ctx,plan.serial+'  >>',tx+d*.14,ty+d*.024,d*.24,d*.028,second,{align:'center',font:'700',face:'monospace'});
+      break;
+    }
+  }
+  ctx.restore();
 }
 function applyGlitch(ctx,canvas,settings) {
   const seed=settings.glitchSeed;
   if(seed===null || seed===undefined || !Number.isFinite(Number(seed)))return;
   const strength=clamp(number(settings.glitchIntensity,70),0,100)/100;
   if(!strength)return;
-  // Bound the pixel sort, grain and color-channel work; poster graphics intentionally feel like a printed raster.
   const scale=Math.min(1,1280/Math.max(canvas.width,canvas.height));
   const w=Math.max(1,Math.round(canvas.width*scale)),h=Math.max(1,Math.round(canvas.height*scale));
   const work=document.createElement('canvas');work.width=w;work.height=h;
   const sctx=work.getContext('2d',{willReadFrequently:true});
   if(!sctx)throw new Error('Glitch preview is unavailable.');
-  const layout=glitchLayout(Number(seed)),pal=layout.palette;
-  sctx.imageSmoothingQuality='high';
-  sctx.drawImage(canvas,0,0,w,h);
+  const plan=glitchLayout(Number(seed),settings.glitchStyle);
+  sctx.imageSmoothingQuality='high';sctx.drawImage(canvas,0,0,w,h);
   const image=sctx.getImageData(0,0,w,h),src=image.data;
-  const result=sctx.createImageData(w,h),out=result.data;
-  const normW=1/w,normH=1/h,contrast=1+.85*strength,sat=1+1.15*strength;
-  const ink=pal.ink,paper=pal.paper;
-  for(let y=0;y<h;y++){
-    const yn=(y+.5)*normH;
-    let shift=0,split=layout.channelShift,grade='normal',mosaic=false;
-    for(let k=0;k<layout.bands.length;k++){
-      const b=layout.bands[k];
-      if(k>3+Math.round(strength*9))break;
-      if(yn>=b.y&&yn<b.y+b.height*strength){
-        shift=b.offset;split=b.split;grade=b.grade;mosaic=b.mosaic;break;
-      }
-    }
-    // Reference geometry and noise cells are normalized, so preview and export share the same layout.
-    const baseShift=Math.round(shift*w*strength);
-    const ch=Math.max(1,Math.round(split*w*strength));
-    const line=Math.floor(yn*layout.scanRows*2)%2;
-    const scan=1-(line?.16:0)*strength;
-    const rawRow=y*w*4;
-    const gy=Math.floor(yn*384),block=Math.max(2,Math.round(w*.011*strength));
-    for(let x=0;x<w;x++){
-      const gx=Math.floor((x+.5)*normW*512);
-      let sx=clamp(x+baseShift,0,w-1);
-      if(mosaic)sx=clamp(Math.floor(sx/block)*block,0,w-1);
-      const source=rawRow+sx*4;
-      const rIndex=rawRow+clamp(sx+ch,0,w-1)*4;
-      const bIndex=rawRow+clamp(sx-ch,0,w-1)*4;
-      const noise=(glitchHash(gx,gy,layout.salt)-.5)*42*strength;
-      const originalLum=.213*src[source]+.715*src[source+1]+.072*src[source+2];
-      const rawR=src[source]+(src[rIndex]-src[source])*.90*strength;
-      const rawB=src[source+2]+(src[bIndex+2]-src[source+2])*.90*strength;
-      let r=originalLum+(rawR-originalLum)*sat,g=originalLum+(src[source+1]-originalLum)*sat,b=originalLum+(rawB-originalLum)*sat;
-      r=(r-127.5)*contrast+127.5;g=(g-127.5)*contrast+127.5;b=(b-127.5)*contrast+127.5;
-      const lum=clamp((originalLum-127.5)*contrast+127.5,0,255)/255;
-      let amount=layout.grade*strength;
-      if(grade==='copy'){
-        const thresh=(glitchHash(gx>>1,gy>>1,(layout.salt ^ (Number(seed)|0)))-.5)*.17;
-        const v=clamp(Math.round((lum+thresh)*4)/4,0,1);
-        amount=.72*strength;
-        r+=(ink[0]+(paper[0]-ink[0])*v-r)*amount;
-        g+=(ink[1]+(paper[1]-ink[1])*v-g)*amount;
-        b+=(ink[2]+(paper[2]-ink[2])*v-b)*amount;
-      } else {
-        const dark=grade==='tint'?pal.accent:pal.ink;
-        const light=grade==='tint'?pal.signal:pal.secondary;
-        if(grade==='tint')amount=.64*strength;
-        // Split-band color print is saturated, but dark tones remain legible.
-        r+=(dark[0]+(light[0]-dark[0])*lum-r)*amount;
-        g+=(dark[1]+(light[1]-dark[1])*lum-g)*amount;
-        b+=(dark[2]+(light[2]-dark[2])*lum-b)*amount;
-      }
-      const dest=rawRow+x*4;
-      const grain=noise+(mosaic?(x%block===0?-7:3)*strength:0);
-      out[dest]=(src[dest]+(r-src[dest])*strength+grain)*scan;
-      out[dest+1]=(src[dest+1]+(g-src[dest+1])*strength+grain)*scan;
-      out[dest+2]=(src[dest+2]+(b-src[dest+2])*strength+grain)*scan;
-      out[dest+3]=255;
-    }
-  }
+  const result=sctx.createImageData(w,h);
+  renderPixels(src,result.data,w,h,plan,strength,Number(seed)|0);
   sctx.putImageData(result,0,0);
-  glitchPoster(sctx,w,h,layout,strength,glitchText(settings.glitchText,layout.serial),out);
-  // Restore the original coverage after graphic compositing. Transparent contain gutters remain transparent.
-  sctx.globalCompositeOperation='destination-in';
-  sctx.drawImage(canvas,0,0,w,h);
-  sctx.globalCompositeOperation='source-over';
+  drawComposition(sctx,w,h,plan,strength,glitchLabel(settings.glitchText,plan.serial),result.data);
+  // Retain exactly the source alpha coverage even after the intentionally opaque ink and paper layers.
+  sctx.globalCompositeOperation='destination-in';sctx.drawImage(canvas,0,0,w,h);sctx.globalCompositeOperation='source-over';
   ctx.save();
   try{
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.imageSmoothingEnabled=scale===1 || strength<.45;
+    ctx.imageSmoothingEnabled=scale===1 || strength<.45 || plan.family==='vaporwave'||plan.family==='acid-chrome';
     if(ctx.imageSmoothingEnabled)ctx.imageSmoothingQuality='high';
     ctx.drawImage(work,0,0,canvas.width,canvas.height);
   }finally{ctx.restore();work.width=work.height=1;}

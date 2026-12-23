@@ -211,3 +211,8 @@ svg{display:block;width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentC
  }
  .changing-theme .theme-toggle svg{transition:opacity 180ms ease,transform 240ms ease}
 }
+
+.glitch-tools{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px 14px;margin-top:12px}
+.glitch-tools .control-row{gap:10px}
+.glitch-tools select{max-width:min(210px,65vw)}
+@media(max-width:520px){.glitch-tools .control-row{flex:1;min-width:185px}.glitch-tools select{min-width:0;flex:1}}
