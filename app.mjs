@@ -3,6 +3,15 @@ import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, vi
 
 const $ = id => document.getElementById(id);
 const canvas = $('preview');
+const canvasWrap = $('canvas-wrap');
+function fitPreview(){
+  const availableWidth=canvasWrap.clientWidth,availableHeight=canvasWrap.clientHeight;
+  if(!availableWidth||!availableHeight||!canvas.width||!canvas.height)return;
+  const scale=Math.min(1,availableWidth/canvas.width,availableHeight/canvas.height);
+  canvas.style.width=(canvas.width*scale)+'px';canvas.style.height=(canvas.height*scale)+'px';
+}
+if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(canvasWrap);}
+else window.addEventListener('resize',fitPreview);
 const defaults = {
   video: () => ({start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,resolution:'720',repeats:1,format:'auto'}),
   photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
@@ -182,7 +191,7 @@ function updateMode(next) {
   $('empty-title').textContent=isVideo?'Make time go both ways.':'Give every frame its own space.';
   $('empty-text').textContent=isVideo?'Drop a clip here to crop, stretch, reverse or turn it into a repeating loop.':'Drop an image here to reframe, rotate or fine-tune light and color.';
   $('filehint').textContent=isVideo?'MP4, WebM, MOV':'JPEG, PNG, WebP, GIF and supported image formats';
-  buildInspector();syncMeta();status(ready()?'Ready to edit':'Choose a '+mode+' to begin');
+  buildInspector();document.querySelector('.inspector').scrollTop=0;syncMeta();status(ready()?'Ready to edit':'Choose a '+mode+' to begin');
   requestRender();
 }
 function stopPlayback() {
@@ -236,7 +245,7 @@ async function renderLoop(){
         if(selectedMode==='video')await drawVideo(scratch,s.source,settings,s.time);
         else drawPhoto(scratch,s.source,settings);
         if(mode===selectedMode&&s===current()&&rev===renderRevision&&!exporting){
-          if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+          if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;fitPreview();}
           const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);ctx.drawImage(scratch,0,0);
         }
       }catch(err){if(mode===selectedMode&&s===current()&&rev===renderRevision){stopPlayback();status(err.message||'Preview failed. Try a smaller file.',true);}}
