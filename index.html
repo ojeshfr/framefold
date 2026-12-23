@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101216">
+<meta name="description" content="Framefold is a local-first studio for shaping video loops and photographs, right in your browser.">
+<title>Framefold | Video &amp; photo studio</title>
+<link rel="icon" type="image/svg+xml" href="./logo.svg">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="i-mark" viewBox="0 0 64 64"><path d="M12 26V18a6 6 0 0 1 6-6h18l16 16-14 14M52 38v8a6 6 0 0 1-6 6H28L12 36l14-14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 4.5v15m10-15v15M3 10h4m10 0h4M3 14h4m10 0h4"/></symbol>
+<symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-export" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 12 7-12 7z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3"/></symbol>
+<symbol id="i-first" viewBox="0 0 24 24"><path d="M5 5v14m14-13L8 12l11 6z"/></symbol>
+<symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7"/></symbol>
+<symbol id="i-flip" viewBox="0 0 24 24"><path d="M12 3v18M8 6v12H3zm8 0v12h5z"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4.5-3.5 7.7-8 9-4.5-1.3-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-compare" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14m-6-4 3-3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="10" cy="17" r="2" fill="currentColor" stroke="none"/></symbol>
+</svg>
+<div class="app">
+<header class="topbar">
+<div class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark"/></svg><span>Framefold</span><span class="brand-sub">Studio</span></div>
+<nav class="mode-switch" aria-label="Editing workspace"><button class="mode" type="button" data-mode="video" aria-pressed="true"><svg aria-hidden="true"><use href="#i-film"/></svg><span>Video</span></button><button class="mode" type="button" data-mode="photo" aria-pressed="false"><svg aria-hidden="true"><use href="#i-photo"/></svg><span>Photo</span></button></nav>
+<div class="header-actions"><button id="open-file" type="button" class="button secondary"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Open<span class="desktop-label"> file</span></span></button><button id="export" class="button primary" type="button" disabled><svg aria-hidden="true"><use href="#i-export"/></svg><span>Export</span></button></div>
+<input id="file" type="file" accept="video/*" hidden>
+</header>
+<main class="workspace">
+<section class="editor" aria-label="Media preview">
+<div class="doc-head">
+<div class="doc-title"><h1 id="doc-name">Untitled video</h1><p id="doc-meta">Start with a clip, then make it yours.</p></div>
+<div class="doc-actions"><button id="compare" class="button ghost" type="button" hidden disabled aria-pressed="false"><svg aria-hidden="true"><use href="#i-compare"/></svg>Original</button><button id="reset" class="button ghost" type="button" disabled><svg aria-hidden="true"><use href="#i-rotate"/></svg>Reset<span class="desktop-label"> edits</span></button></div>
+</div>
+<div class="stage" id="stage">
+<div class="stage-grid" aria-hidden="true"></div>
+<div id="output-tag" class="stage-label" hidden>Preview</div><div id="preview-info" class="stage-label stage-label-right" hidden></div>
+<div id="empty" class="empty"><div class="fold-illustration" aria-hidden="true"><div class="fold-sheet a"><span></span></div><div class="fold-sheet b"><span></span></div><div class="fold-sheet c"><svg aria-hidden="true"><use href="#i-mark"/></svg></div></div><h2 id="empty-title">Make time go both ways.</h2><p id="empty-text">Drop a clip here to crop, stretch, reverse or turn it into a repeating loop.</p><div class="empty-actions"><button id="pick" class="button primary" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg><span id="pick-label">Choose video</span></button><button id="sample" class="button secondary" type="button">Try a sample</button></div><p class="filehint" id="filehint">MP4, WebM, MOV</p></div>
+<div id="canvas-wrap" class="canvas-wrap" hidden><canvas id="preview" aria-label="Edited media preview"></canvas></div>
+<div id="loading" class="loading-overlay" hidden role="status"><span class="spinner"></span><span id="loading-text">Opening media…</span></div>
+</div>
+<div id="transport" class="transport" aria-label="Timeline">
+<div class="timeline-head"><div class="transport-actions"><button id="rewind" class="icon-button" aria-label="Go to trim start" type="button" disabled><svg aria-hidden="true"><use href="#i-first"/></svg></button><button id="play" class="icon-button play" aria-label="Play preview" type="button" disabled><svg aria-hidden="true"><use href="#i-play"/></svg></button><span id="timecode" class="timecode">00:00.00 <span>/</span> 00:00.00</span></div><span id="loop-duration" class="timeline-copy">Loop preview</span></div>
+<div class="timeline-track" aria-label="Source time and trim selection"><div class="ruler" aria-hidden="true"></div><div class="trim-region" id="trim-region"><button type="button" id="trim-handle-start" class="trim-handle start" role="slider" aria-label="Trim in" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" disabled></button><button type="button" id="trim-handle-end" class="trim-handle end" role="slider" aria-label="Trim out" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" disabled></button></div><input id="scrub" type="range" min="0" max="1" step=".01" value="0" aria-label="Seek through source video" disabled></div>
+<div class="timeline-foot"><label>In <input id="trim-start" type="number" min="0" max="1" step=".01" value="0" disabled aria-label="Trim start seconds"><span>s</span></label><label>Out <input id="trim-end" type="number" min="0" max="1" step=".01" value="1" disabled aria-label="Trim end seconds"><span>s</span></label><span class="keyboard-hint"><kbd>Space</kbd> Play / pause</span></div>
+</div>
+<div id="photo-footer" class="photo-footer" hidden><span id="photo-detail">Photo preview</span><span>Adjustments are non-destructive.</span></div>
+<div class="statusbar"><span id="status" role="status" aria-live="polite">Ready to edit</span><span class="privacy"><svg aria-hidden="true"><use href="#i-shield"/></svg>Files stay on your device</span></div>
+</section>
+<aside class="inspector" aria-labelledby="inspector-title"><div class="inspector-head"><div><h2 id="inspector-title">Inspector</h2><p id="inspector-description">Shape the motion and frame.</p></div><svg aria-hidden="true"><use href="#i-settings"/></svg></div><div id="inspector-controls"></div><div class="inspector-foot"><span>Framefold</span><span>Local-first editor</span></div></aside>
+</main>
+</div>
+<dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title"><div class="dialog-head"><svg aria-hidden="true"><use href="#i-export"/></svg><h2 id="export-title">Preparing export</h2></div><p id="export-description">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><button id="cancel-export" type="button" class="button secondary">Cancel</button><a id="save-file" class="button primary" hidden>Save file</a><button id="done-export" type="button" class="button secondary" hidden>Done</button></dialog>
+<noscript><div class="noscript">Framefold needs JavaScript to edit media on your device.</div></noscript>
+<script type="module" src="./app.mjs"></script>
+</body></html>

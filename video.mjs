@@ -1,0 +1,273 @@
+// Original Framefold motion renderer. No uploads or external encoders.
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const num=(v,d)=>Number.isFinite(Number(v))?Number(v):d;
+const ratioFor={'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2};
+const seekQueues=new WeakMap();
+const abortError=()=>new DOMException('Export canceled','AbortError');
+const checkAbort=signal=>{if(signal?.aborted) throw abortError()};
+const even=v=>Math.max(2,Math.round(v/2)*2);
+export function videoSize(source,settings={}){
+ const rot=((num(settings.rotation,0)%360)+360)%360, swap=rot===90||rot===270;
+ const sw=swap?source.height:source.width,sh=swap?source.width:source.height;
+ if(!(sw>0&&sh>0))throw new Error('Video dimensions are unavailable.');
+ const ratio=ratioFor[settings.aspect]||sw/sh;
+ const value=[480,720,1080,1440].includes(Number(settings.resolution))?Number(settings.resolution):720;
+ // The resolution denotes the short edge, except for panoramic content, which is bounded.
+ const w=ratio>=1?value*ratio:value,h=ratio>=1?value:value/ratio;
+ const scale=Math.min(1,1920/Math.max(w,h));
+ return {width:even(w*scale),height:even(h*scale)};
+}
+export function effectiveVideoFps(settings={}){return clamp(num(settings.fps,24),1,settings.format==='gif'?30:60)}
+export function gifFrameDelay(index,settings={}){const delay=100/effectiveVideoFps({...settings,format:'gif'});return Math.max(2,Math.round((index+1)*delay)-Math.round(index*delay))}
+export function loopTimes(settings={},duration){
+ if(!Number.isFinite(duration)||duration<=0)return [];
+ const fps=effectiveVideoFps(settings), start=clamp(num(settings.start,0),0,duration),
+ end=clamp(num(settings.end,duration),start,duration), speed=clamp(num(settings.speed,1),.25,4);
+ const mode=settings.mode||'bounce', feel=settings.feel||'linear';
+ if(end<=start)return [];
+ const count=Math.max(2,Math.ceil((end-start)*fps/speed));
+ const hold=clamp(Math.round(num(settings.pause,0)*fps/1000),0,Math.round(fps*2));
+ const repeats=clamp(Math.round(num(settings.repeats,1)),1,10);
+ if(count>6000)throw new Error('This trim range is too long. Shorten it before making a loop.');
+ const safeEnd=Math.min(end,Math.max(start,duration-1/1000));
+ const curve=p=>feel==='smooth'?p*p*(3-2*p):feel==='snap'?p<.5?2*p*p:1-2*(1-p)*(1-p):p;
+ const forward=Array.from({length:count},(_,i)=>start+(safeEnd-start)*curve(i/(count-1)));
+ const reverse=forward.slice().reverse();
+ const cycles=(a,b)=>[...a,...Array(hold).fill(a.at(-1)),...b.slice(1,-1),...Array(hold).fill(a[0])];
+ const once=mode==='bounce'?cycles(forward,reverse):mode==='back'?cycles(reverse,forward):mode==='reverse'?reverse:forward;
+ return Array.from({length:repeats},()=>once).flat();
+}
+function waitEvent(target,events,{signal,timeout=15000,action}={}){
+ return new Promise((resolve,reject)=>{
+  let timer,finished=false;
+  const clean=()=>{clearTimeout(timer);for(const event of events)target.removeEventListener(event,done);target.removeEventListener('error',fail);signal?.removeEventListener('abort',abort)};
+  const done=event=>{if(finished)return;finished=true;clean();resolve(event)};
+  const fail=()=>{if(finished)return;finished=true;clean();reject(new Error('This video could not be decoded by your browser. Try MP4 (H.264) or WebM.'))};
+  const abort=()=>{if(finished)return;finished=true;clean();reject(abortError())};
+  const timed=()=>{if(finished)return;finished=true;clean();reject(new Error('Video decoding timed out. Try a shorter clip or another codec.'))};
+  if(signal?.aborted){abort();return}
+  for(const event of events)target.addEventListener(event,done,{once:true});
+  target.addEventListener('error',fail,{once:true});signal?.addEventListener('abort',abort,{once:true});
+  timer=setTimeout(timed,timeout);
+  try{action?.()}catch(err){finished=true;clean();reject(err)}
+ });
+}
+async function openBlob(file,{label='Video',expectedDuration}={}){
+ if(!(file instanceof Blob)||file.size<=0)throw new Error('Choose a non-empty video file.');
+ if(file.size>250*1024*1024)throw new Error('Choose a clip smaller than 250 MB for local editing.');
+ const url=URL.createObjectURL(file), video=document.createElement('video');
+ video.preload='auto';video.playsInline=true;video.muted=true;video.loop=false;
+ let disposed=false;
+ const dispose=()=>{if(disposed)return;disposed=true;video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url)};
+ try{
+  await waitEvent(video,['loadedmetadata'],{action:()=>{video.src=url;video.load()}});
+  if(!Number.isFinite(video.duration)||video.duration<=0){
+   if(video.readyState<2) await waitEvent(video,['loadeddata','canplay']);
+   // Chrome recordings can be valid WebM without a finite metadata duration.
+   if(!Number.isFinite(video.duration))await waitEvent(video,['durationchange','seeked'],{timeout:7000,action:()=>{video.currentTime=1e8}}).catch(()=>{});
+  }
+  const duration=Number.isFinite(video.duration)&&video.duration>0?video.duration:((Number.isFinite(expectedDuration)&&expectedDuration>0)?expectedDuration:0);
+  if(!duration)throw new Error('The video has no finite duration. Try a different clip.');
+  if(!video.videoWidth||!video.videoHeight)throw new Error('No valid picture track was found.');
+  const source={video,url,duration,width:video.videoWidth,height:video.videoHeight,name:file.name||label,dispose};
+  await seek(source,0);
+  return source;
+ }catch(err){dispose();throw err}
+}
+export async function loadVideo(file){
+ if(file?.type&&!file.type.startsWith('video/')&&file.type!=='application/octet-stream'&&!/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name||''))throw new Error('Choose a video file (MP4, MOV or WebM).');
+ return openBlob(file);
+}
+async function seek(source,time,signal){
+ checkAbort(signal);
+ const v=source.video;
+ if(!v)throw new Error('No video source has been loaded.');
+ const t=clamp(num(time,0),0,Math.max(0,source.duration-.001));
+ if(v.seeking||Math.abs(v.currentTime-t)>.0005){
+  await waitEvent(v,['seeked'],{signal,action:()=>v.currentTime=t});
+ }
+ if(v.readyState<2)await waitEvent(v,['loadeddata','canplay'],{signal});
+ checkAbort(signal);
+}
+function paint(canvas,source,settings={}){
+ const ctx=canvas.getContext('2d',{alpha:false});
+ if(!ctx)throw new Error('Canvas rendering is unavailable.');
+ const W=canvas.width,H=canvas.height;
+ const rot=((Math.round(num(settings.rotation,0)/90)*90%360)+360)%360,swap=rot===90||rot===270;
+ const ow=swap?source.height:source.width,oh=swap?source.width:source.height;
+ const fit=settings.fit||'crop';
+ const cover=Math.max(W/ow,H/oh), contain=Math.min(W/ow,H/oh);
+ let dw,dh;
+ if(fit==='stretch'){
+  const strength=clamp(num(settings.stretch,100)/100,0,1);
+  dw=ow*contain+(W-ow*contain)*strength;dh=oh*contain+(H-oh*contain)*strength;
+ }else{const scale=fit==='contain'?contain:cover;dw=ow*scale;dh=oh*scale}
+ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=settings.background||'#111111';ctx.fillRect(0,0,W,H);
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ ctx.translate(W/2,H/2);if(settings.mirror)ctx.scale(-1,1);ctx.rotate(rot*Math.PI/180);
+ const rw=swap?dh:dw,rh=swap?dw:dh;ctx.drawImage(source.video,-rw/2,-rh/2,rw,rh);ctx.restore();
+}
+// Each source is sought through a single serial queue, including exports and scrubbing.
+export async function drawVideo(canvas,source,settings={},time,signal){
+ const previous=seekQueues.get(source)||Promise.resolve();
+ const operation=previous.catch(()=>{}).then(async()=>{
+  checkAbort(signal);
+  if(!canvas.width||!canvas.height){const d=videoSize(source,settings);canvas.width=d.width;canvas.height=d.height;}
+  if(Number.isFinite(time))await seek(source,time,signal);
+  else if(source.video.readyState<2)await seek(source,source.video.currentTime||0,signal);
+  paint(canvas,source,settings);
+ });
+ seekQueues.set(source,operation);
+ await operation;
+}
+function supportedMime(format='auto'){
+ if(!globalThis.MediaRecorder)return '';
+ const mp4=['video/mp4;codecs=avc1.42E01E','video/mp4'],webm=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+ const choices=format==='mp4'?mp4:format==='webm'?webm:[...mp4,...webm];
+ return choices.find(m=>MediaRecorder.isTypeSupported(m))||'';
+}
+export function videoFormats(){
+ return {mp4:!!supportedMime('mp4'),webm:!!supportedMime('webm'),gif:typeof Worker!=='undefined'};
+}
+function waitMs(ms,signal){return new Promise((resolve,reject)=>{
+ if(signal?.aborted){reject(abortError());return;}
+ const fn=()=>{clearTimeout(timer);signal?.removeEventListener('abort',fn);reject(abortError())};
+ const timer=setTimeout(()=>{signal?.removeEventListener('abort',fn);resolve()},Math.max(0,ms));
+ signal?.addEventListener('abort',fn,{once:true});
+})}
+function makeCanvas(width,height){const c=document.createElement('canvas');c.width=width;c.height=height;return c}
+function toJpeg(canvas,signal){checkAbort(signal);return new Promise((resolve,reject)=>canvas.toBlob(b=>{if(signal?.aborted)reject(abortError());else if(!b)reject(new Error('Could not prepare an export frame.'));else resolve(b)},'image/jpeg',.94))}
+async function bitmap(blob){
+ if(globalThis.createImageBitmap)return createImageBitmap(blob);
+ const url=URL.createObjectURL(blob),img=new Image();
+ try{img.src=url;await img.decode();return img}finally{URL.revokeObjectURL(url)}
+}
+const closeBitmap=b=>b?.close?.();
+function makeRecorder(canvas,fps,mime){
+ if(typeof canvas.captureStream!=='function')throw new Error('This browser does not support local video capture; GIF remains available.');
+ let stream;
+ try{stream=canvas.captureStream(0)}catch{stream=canvas.captureStream(fps)}
+ let track=stream.getVideoTracks()[0];
+ if(typeof track.requestFrame!=='function'){
+  stream.getTracks().forEach(t=>t.stop());stream=canvas.captureStream(fps);track=stream.getVideoTracks()[0];
+ }
+ const bitrate=clamp(canvas.width*canvas.height*fps*.14,850000,12000000);
+ let recorder;
+ try{recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:bitrate})}catch(err){stream.getTracks().forEach(t=>t.stop());throw new Error('The browser could not initialize the requested video codec. Choose another format.')}
+ const chunks=[];let rejectResult;
+ const result=new Promise((resolve,reject)=>{
+  rejectResult=reject;
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  recorder.onerror=e=>reject(e.error||new Error('Video encoding failed.'));
+  recorder.onstop=()=>{const type=(recorder.mimeType||mime).split(';')[0];const blob=new Blob(chunks,{type});if(blob.size===0)reject(new Error('Video encoder returned an empty file.'));else resolve(blob)};
+ });
+ // Avoid an unhandled rejection while frames are being prepared.
+ result.catch(()=>{});
+ const stop=()=>{if(recorder.state!=='inactive')recorder.stop()};
+ return {recorder,track,result,stop,cleanup(){stop();stream.getTracks().forEach(t=>t.stop());if(recorder.state==='inactive'&&!chunks.length)rejectResult(new Error('Encoding ended before it produced a file.'))}};
+}
+async function exportRecorded(source,settings,times,size,{signal,onProgress}){
+ const fps=effectiveVideoFps(settings),mime=supportedMime(settings.format||'auto');
+ if(!mime)throw new Error('That video format is not supported in this browser. Try Auto, WebM or GIF.');
+ const canvas=makeCanvas(size.width,size.height);
+ const unique=[...new Set(times.slice().sort((a,b)=>a-b))];const frames=new Map();let totalBytes=0;
+ for(let i=0;i<unique.length;i++){
+  checkAbort(signal);const t=unique[i];
+  await drawVideo(canvas,source,settings,t,signal);
+  const b=await toJpeg(canvas,signal);totalBytes+=b.size;
+  if(totalBytes>140*1024*1024)throw new Error('Export frame cache reached its memory limit. Try 480p, fewer repeats or a shorter trim.');
+  frames.set(t,b);onProgress?.(.55*(i+1)/unique.length);
+ }
+ // Decode before scheduling each frame; seeking never holds up the real-time recorder.
+ const recorder=makeRecorder(canvas,fps,mime),ctx=canvas.getContext('2d');
+ let next=null,current=null;
+ try{
+  current=await bitmap(frames.get(times[0]));checkAbort(signal);
+  ctx.drawImage(current,0,0,size.width,size.height);closeBitmap(current);current=null;
+  recorder.recorder.start(500);recorder.track.requestFrame?.();
+  const begin=performance.now();
+  for(let i=1;i<times.length;i++){
+   next=await bitmap(frames.get(times[i]));checkAbort(signal);
+   await waitMs(begin+i*1000/fps-performance.now(),signal);
+   ctx.drawImage(next,0,0,size.width,size.height);closeBitmap(next);next=null;
+   recorder.track.requestFrame?.();
+   onProgress?.(.55+.44*i/times.length);
+  }
+  await waitMs(begin+times.length*1000/fps-performance.now(),signal);
+  recorder.stop();const blob=await recorder.result;checkAbort(signal);onProgress?.(1);
+  const ext=blob.type.includes('mp4')?'mp4':'webm';
+  return {blob,filename:'framefold-loop.'+ext,...size};
+ }finally{closeBitmap(next);closeBitmap(current);recorder.cleanup();frames.clear()}
+}
+function askWorker(worker,message,transfer,signal){
+ return new Promise((resolve,reject)=>{
+  let timer;
+  const clean=()=>{clearTimeout(timer);worker.removeEventListener('message',done);worker.removeEventListener('error',error);signal?.removeEventListener('abort',abort)};
+  const done=e=>{clean();if(e.data?.error)reject(new Error(e.data.error));else resolve(e.data)};
+  const error=e=>{clean();reject(new Error(e.message||'GIF worker failed.'))};
+  const abort=()=>{clean();reject(abortError())};
+  if(signal?.aborted){abort();return}
+  worker.addEventListener('message',done,{once:true});worker.addEventListener('error',error,{once:true});signal?.addEventListener('abort',abort,{once:true});
+  timer=setTimeout(()=>{clean();reject(new Error('GIF encoding timed out.'))},20000);
+  try{worker.postMessage(message,transfer||[])}catch(err){clean();reject(err)}
+ });
+}
+async function exportGif(source,settings,times,size,{signal,onProgress}){
+ if(typeof Worker==='undefined')throw new Error('This browser does not support local GIF encoding.');
+ if(size.width*size.height*times.length>160000000)throw new Error('This GIF is too large. Choose 480p, a shorter clip or fewer repeats.');
+ const canvas=makeCanvas(size.width,size.height),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const worker=new Worker(new URL('./gif-worker.mjs',import.meta.url),{type:'module'});
+ try{
+
+  await askWorker(worker,{type:'start',width:size.width,height:size.height},[],signal);
+  for(let i=0;i<times.length;i++){
+   checkAbort(signal);await drawVideo(canvas,source,settings,times[i],signal);
+   const data=ctx.getImageData(0,0,size.width,size.height).data;
+   const cs=gifFrameDelay(i,settings);
+   await askWorker(worker,{type:'frame',buffer:data.buffer,delay:cs},[data.buffer],signal);
+   onProgress?.(.98*(i+1)/times.length);
+  }
+  const response=await askWorker(worker,{type:'finish'},[],signal);
+  const blob=new Blob([response.buffer],{type:'image/gif'});if(!blob.size)throw new Error('GIF encoder returned an empty file.');
+  onProgress?.(1);return {blob,filename:'framefold-loop.gif',...size};
+ }finally{worker.terminate()}
+}
+export async function exportVideo(source,settings={},options={}){
+ if(!source?.video)throw new Error('Open a video before exporting.');
+ const {signal,onProgress}=options;checkAbort(signal);
+ const times=loopTimes(settings,source.duration),fps=effectiveVideoFps(settings);
+ if(!times.length)throw new Error('Adjust the trim so the end is after the start.');
+ if(times.length>1200||times.length/fps>45)throw new Error('Export loops are limited to 45 seconds. Shorten the trim or reduce repeats.');
+ let size=videoSize(source,settings);
+ onProgress?.(0);
+ return settings.format==='gif'?exportGif(source,settings,times,size,{signal,onProgress}):exportRecorded(source,settings,times,size,{signal,onProgress});
+}
+function sampleScene(canvas,t){
+ const W=canvas.width,H=canvas.height,ctx=canvas.getContext('2d'),u=t/2.4,angle=u*Math.PI*2;
+ const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#162b45');g.addColorStop(.55,'#8c6070');g.addColorStop(1,'#efb27d');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ const sky=ctx.createRadialGradient(W*.66,H*.32,0,W*.66,H*.32,W*.40);sky.addColorStop(0,'#ffd2a980');sky.addColorStop(1,'#ffd2a900');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ for(let k=0;k<5;k++){
+  ctx.beginPath();ctx.moveTo(0,H);
+  for(let x=0;x<=W;x+=8){const y=H*(.60+k*.07)+Math.sin(x/W*7.5+angle*.25+k*.8)*H*(.05+k*.01)+Math.sin(x/W*14+k)*H*.018;ctx.lineTo(x,y)}
+  ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=['#64596b','#454b63','#30394c','#222c3c','#131e2f'][k];ctx.fill();
+ }
+ const x=W*(.5+.23*Math.sin(angle)),y=H*(.30+.07*Math.cos(angle));
+ const sun=ctx.createRadialGradient(x-12,y-12,5,x,y,40);sun.addColorStop(0,'#fff5d8');sun.addColorStop(.7,'#ffdc9a');sun.addColorStop(1,'#f1a868');ctx.fillStyle=sun;ctx.beginPath();ctx.arc(x,y,37,0,Math.PI*2);ctx.fill();
+}
+export async function sampleVideo(){
+ const canvas=makeCanvas(640,360),fps=24,mime=supportedMime('auto');
+ if(!mime)throw new Error('This browser cannot create the sample video. Open a local MP4 instead.');
+ sampleScene(canvas,0);
+ const recorder=makeRecorder(canvas,fps,mime);
+ try{
+  recorder.recorder.start(500);const begin=performance.now();
+  for(let i=0;i<Math.round(2.4*fps);i++){
+   await waitMs(begin+i*1000/fps-performance.now());sampleScene(canvas,i/fps);recorder.track.requestFrame?.();
+  }
+  await waitMs(begin+2.4*1000-performance.now());recorder.stop();const blob=await recorder.result;
+  return await openBlob(blob,{label:'Orbital dusk · sample',expectedDuration:2.4});
+ }finally{recorder.cleanup()}
+}
+
+
+

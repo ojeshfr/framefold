@@ -1,0 +1,12 @@
+.env
+.env.*
+node_modules/
+.DS_Store
+*.log
+*.mp4
+*.webm
+*.gif
+*.png
+*.jpg
+*.jpeg
+*.webp
