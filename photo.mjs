@@ -178,6 +178,7 @@ export function drawPhoto(canvas,image,settings={}) {
     if(typeof ctx.filter==='string')ctx.filter='none';
     if(!hasFilter && c.blur>0)fallbackBlur(ctx,w,h,c.blur);
     pixelAdjust(ctx,w,h,c,hasFilter);
+    applyGlitch(ctx,canvas,settings);
   } finally {
     ctx.restore();
   }
@@ -263,4 +264,208 @@ export async function samplePhoto() {
     image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('The sample could not be loaded.'));};
     image.src=url;
   });
+}
+
+
+const GLITCH_PALETTES=[
+  {ink:[9,8,19],paper:[239,239,205],accent:[255,39,110],secondary:[0,234,255],signal:[232,255,31]},
+  {ink:[13,9,25],paper:[242,231,218],accent:[255,86,18],secondary:[28,201,255],signal:[248,33,218]},
+  {ink:[4,15,19],paper:[233,247,226],accent:[204,255,18],secondary:[255,32,120],signal:[0,214,255]},
+  {ink:[11,8,22],paper:[244,235,228],accent:[29,220,255],secondary:[251,24,177],signal:[255,119,30]}
+];
+function glitchPaletteCSS(a){return 'rgb('+a.join(',')+')';}
+function glitchHash(a,b,seed){
+  let x=(Math.imul(a+1,0x9e3779b1)^Math.imul(b+1,0x85ebca6b)^seed)|0;
+  x=Math.imul(x^(x>>>16),0x7feb352d);x=Math.imul(x^(x>>>15),0x846ca68b);
+  return ((x^(x>>>16))>>>0)/4294967296;
+}
+// All composition decisions depend on this seed, not on the output resolution or frame count.
+export function glitchLayout(seed){
+  const rand=seeded(Number(seed)|0);
+  const between=(a,b)=>a+(b-a)*rand();
+  const palette=GLITCH_PALETTES[Math.floor(rand()*GLITCH_PALETTES.length)];
+  const bands=Array.from({length:13},()=>({
+    y:between(.03,.95),height:between(.007,.055),offset:(rand()<.5?-1:1)*between(.012,.095),
+    grade:rand()<.36?'copy':rand()<.35?'tint':'split',mosaic:rand()<.38,split:between(.003,.021)
+  }));
+  const bars=Array.from({length:16},()=>({x:rand(),y:rand(),w:between(.013,.14),h:between(.002,.018),tone:Math.floor(rand()*4)}));
+  const halftones=Array.from({length:3},()=>({x:between(.02,.75),y:between(.07,.78),w:between(.13,.31),h:between(.11,.24),angle:between(0,1),bright:rand()>.55}));
+  const serial=String(Math.floor(rand()*100)).padStart(2,'0')+'/'+String(Math.floor(rand()*1000)).padStart(3,'0');
+  const registration=Array.from({length:25},()=>between(.10,.95));
+  return {palette,bands,bars,halftones,serial,registration,
+    flip:rand()>.5,header:rand()>.5,scanRows:Math.floor(between(132,216)),salt:Math.floor(rand()*2147483647),
+    grade:between(.15,.38),channelShift:between(.003,.012),graphic:rand()<.3?'split':'edge'};
+}
+function glitchText(s,fallback){
+  const clean=typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,'').trim():'';
+  return clean ? Array.from(clean).slice(0,24).join('') : fallback;
+}
+function glitchPoster(sctx,w,h,layout,strength,label,data) {
+  const p=layout.palette,ink=glitchPaletteCSS(p.ink),paper=glitchPaletteCSS(p.paper);
+  const accent=glitchPaletteCSS(p.accent),second=glitchPaletteCSS(p.secondary),signal=glitchPaletteCSS(p.signal);
+  const colors=[accent,second,signal,ink];
+  const short=Math.min(w,h),unit=Math.max(1,short*.007);
+  // Registration drops and tiny horizontal data fragments are scattered, not placed over the central face.
+  sctx.save();
+  sctx.globalAlpha=.14+.72*strength;
+  for(let i=0;i<layout.bars.length;i++){
+    const b=layout.bars[i];
+    if(i>4+Math.round(strength*11))break;
+    const x=b.x<.5 ? b.x*.62*w : (.68+(b.x-.5)*.64)*w;
+    const y=b.y*h;
+    sctx.fillStyle=colors[b.tone];
+    sctx.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w*b.w*strength),Math.max(1,Math.ceil(b.h*h*strength)));
+  }
+  // Screen-printed dot patches with luma-sensitive dot weights.
+  const step=Math.max(5,Math.round(short*.0105));
+  sctx.globalAlpha=.16+.50*strength;
+  for(const patch of layout.halftones){
+    const x0=Math.floor(patch.x*w),y0=Math.floor(patch.y*h);
+    const x1=Math.min(w,x0+Math.floor(patch.w*w)),y1=Math.min(h,y0+Math.floor(patch.h*h));
+    sctx.beginPath();
+    for(let y=y0,row=0;y<y1;y+=step,row++){
+      for(let x=x0+(row%2)*step/2;x<x1;x+=step){
+        const sx=clamp(Math.round(x),0,w-1),sy=clamp(y,0,h-1);
+        const i=(sy*w+sx)*4,l=.213*data[i]+.715*data[i+1]+.072*data[i+2];
+        const t=patch.bright?l/255:1-l/255;
+        const rad=step*(.12+.34*t)*Math.min(1,strength*1.35);
+        sctx.moveTo(x+rad,y);sctx.ellipse(x,y,rad,rad*.82,patch.angle,0,Math.PI*2);
+      }
+    }
+    sctx.fillStyle=patch.bright?paper:ink;sctx.fill();
+  }
+  if(strength>.25){
+    const alpha=Math.min(1,(strength-.20)*1.65);
+    sctx.globalAlpha=alpha;
+    const margin=short*.045;
+    const railWidth=Math.max(2,short*.011);
+    // Side rail with misregistration and a second offset stripe.
+    sctx.fillStyle=accent;
+    const rail=layout.flip?w-margin-railWidth:margin;
+    sctx.fillRect(rail,h*.085,railWidth,h*.43);
+    sctx.fillStyle=second;
+    sctx.fillRect(rail+(layout.flip?-2:2)*railWidth,h*.15,railWidth,h*.12);
+    // Type sits at a deliberate edge, echoing offset-printed experimental poster titles.
+    const blockW=Math.min(w*.82,Math.max(short*.57,short*.067*Array.from(label).length));
+    const blockH=Math.max(short*.137,h*.075);
+    const bx=layout.flip?w-margin-blockW:margin;
+    const by=layout.header?margin:h-margin-blockH;
+    const offset=short*.013;
+    sctx.fillStyle=second;sctx.fillRect(bx-offset,by+offset,blockW,blockH);
+    sctx.fillStyle=ink;sctx.fillRect(bx,by,blockW,blockH);
+    sctx.fillStyle=accent;sctx.fillRect(bx,by,Math.max(2,blockW*.028),blockH);
+    const maxText=blockW-short*.07;
+    const fontSize=Math.min(short*.17,blockH*.76);
+    sctx.font='900 '+Math.max(8,Math.floor(fontSize))+'px Arial Black, Arial, sans-serif';
+    sctx.textAlign=layout.flip?'right':'left';sctx.textBaseline='middle';
+    sctx.fillStyle=paper;
+    sctx.fillText(label,layout.flip?bx+blockW-short*.028:bx+short*.032,by+blockH*.53,maxText);
+    // Opposite edge: one restrained bar-code motif plus a tiny plain serial.
+    const bw=Math.min(w*.36,short*.43),bh=short*.048,barX=layout.flip?margin:w-margin-bw;
+    const barY=layout.header?h-margin-bh:margin;
+    sctx.fillStyle=signal;sctx.fillRect(barX,barY,bw,bh+short*.036);
+    const cell=bw/layout.registration.length;
+    sctx.fillStyle=ink;
+    for(let i=0;i<layout.registration.length;i++){
+      const r=layout.registration[i];
+      sctx.fillRect(barX+cell*i+cell*.13,barY+bh*.10,Math.max(.6,cell*r*.76),bh*.80);
+    }
+    sctx.font='700 '+Math.max(8,Math.floor(short*.024))+'px monospace';
+    sctx.textAlign='right';sctx.textBaseline='bottom';
+    sctx.fillText(layout.serial+'  //',barX+bw-cell*.45,barY+bh+short*.032,bw-cell);
+    // Print registration crosses, placed at two corners and built from straight line segments.
+    sctx.strokeStyle=paper;sctx.lineWidth=Math.max(1,unit*.44);
+    for(const [x,y] of [[margin*.55,margin*.55],[w-margin*.55,h-margin*.55]]){
+      sctx.beginPath();sctx.moveTo(x-unit*1.6,y);sctx.lineTo(x+unit*1.6,y);sctx.moveTo(x,y-unit*1.6);sctx.lineTo(x,y+unit*1.6);sctx.stroke();
+    }
+  }
+  sctx.restore();
+}
+function applyGlitch(ctx,canvas,settings) {
+  const seed=settings.glitchSeed;
+  if(seed===null || seed===undefined || !Number.isFinite(Number(seed)))return;
+  const strength=clamp(number(settings.glitchIntensity,70),0,100)/100;
+  if(!strength)return;
+  // Bound the pixel sort, grain and color-channel work; poster graphics intentionally feel like a printed raster.
+  const scale=Math.min(1,1280/Math.max(canvas.width,canvas.height));
+  const w=Math.max(1,Math.round(canvas.width*scale)),h=Math.max(1,Math.round(canvas.height*scale));
+  const work=document.createElement('canvas');work.width=w;work.height=h;
+  const sctx=work.getContext('2d',{willReadFrequently:true});
+  if(!sctx)throw new Error('Glitch preview is unavailable.');
+  const layout=glitchLayout(Number(seed)),pal=layout.palette;
+  sctx.imageSmoothingQuality='high';
+  sctx.drawImage(canvas,0,0,w,h);
+  const image=sctx.getImageData(0,0,w,h),src=image.data;
+  const result=sctx.createImageData(w,h),out=result.data;
+  const normW=1/w,normH=1/h,contrast=1+.85*strength,sat=1+1.15*strength;
+  const ink=pal.ink,paper=pal.paper;
+  for(let y=0;y<h;y++){
+    const yn=(y+.5)*normH;
+    let shift=0,split=layout.channelShift,grade='normal',mosaic=false;
+    for(let k=0;k<layout.bands.length;k++){
+      const b=layout.bands[k];
+      if(k>3+Math.round(strength*9))break;
+      if(yn>=b.y&&yn<b.y+b.height*strength){
+        shift=b.offset;split=b.split;grade=b.grade;mosaic=b.mosaic;break;
+      }
+    }
+    // Reference geometry and noise cells are normalized, so preview and export share the same layout.
+    const baseShift=Math.round(shift*w*strength);
+    const ch=Math.max(1,Math.round(split*w*strength));
+    const line=Math.floor(yn*layout.scanRows*2)%2;
+    const scan=1-(line?.16:0)*strength;
+    const rawRow=y*w*4;
+    const gy=Math.floor(yn*384),block=Math.max(2,Math.round(w*.011*strength));
+    for(let x=0;x<w;x++){
+      const gx=Math.floor((x+.5)*normW*512);
+      let sx=clamp(x+baseShift,0,w-1);
+      if(mosaic)sx=clamp(Math.floor(sx/block)*block,0,w-1);
+      const source=rawRow+sx*4;
+      const rIndex=rawRow+clamp(sx+ch,0,w-1)*4;
+      const bIndex=rawRow+clamp(sx-ch,0,w-1)*4;
+      const noise=(glitchHash(gx,gy,layout.salt)-.5)*42*strength;
+      const originalLum=.213*src[source]+.715*src[source+1]+.072*src[source+2];
+      const rawR=src[source]+(src[rIndex]-src[source])*.90*strength;
+      const rawB=src[source+2]+(src[bIndex+2]-src[source+2])*.90*strength;
+      let r=originalLum+(rawR-originalLum)*sat,g=originalLum+(src[source+1]-originalLum)*sat,b=originalLum+(rawB-originalLum)*sat;
+      r=(r-127.5)*contrast+127.5;g=(g-127.5)*contrast+127.5;b=(b-127.5)*contrast+127.5;
+      const lum=clamp((originalLum-127.5)*contrast+127.5,0,255)/255;
+      let amount=layout.grade*strength;
+      if(grade==='copy'){
+        const thresh=(glitchHash(gx>>1,gy>>1,(layout.salt ^ (Number(seed)|0)))-.5)*.17;
+        const v=clamp(Math.round((lum+thresh)*4)/4,0,1);
+        amount=.72*strength;
+        r+=(ink[0]+(paper[0]-ink[0])*v-r)*amount;
+        g+=(ink[1]+(paper[1]-ink[1])*v-g)*amount;
+        b+=(ink[2]+(paper[2]-ink[2])*v-b)*amount;
+      } else {
+        const dark=grade==='tint'?pal.accent:pal.ink;
+        const light=grade==='tint'?pal.signal:pal.secondary;
+        if(grade==='tint')amount=.64*strength;
+        // Split-band color print is saturated, but dark tones remain legible.
+        r+=(dark[0]+(light[0]-dark[0])*lum-r)*amount;
+        g+=(dark[1]+(light[1]-dark[1])*lum-g)*amount;
+        b+=(dark[2]+(light[2]-dark[2])*lum-b)*amount;
+      }
+      const dest=rawRow+x*4;
+      const grain=noise+(mosaic?(x%block===0?-7:3)*strength:0);
+      out[dest]=(src[dest]+(r-src[dest])*strength+grain)*scan;
+      out[dest+1]=(src[dest+1]+(g-src[dest+1])*strength+grain)*scan;
+      out[dest+2]=(src[dest+2]+(b-src[dest+2])*strength+grain)*scan;
+      out[dest+3]=255;
+    }
+  }
+  sctx.putImageData(result,0,0);
+  glitchPoster(sctx,w,h,layout,strength,glitchText(settings.glitchText,layout.serial),out);
+  // Restore the original coverage after graphic compositing. Transparent contain gutters remain transparent.
+  sctx.globalCompositeOperation='destination-in';
+  sctx.drawImage(canvas,0,0,w,h);
+  sctx.globalCompositeOperation='source-over';
+  ctx.save();
+  try{
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.imageSmoothingEnabled=scale===1 || strength<.45;
+    if(ctx.imageSmoothingEnabled)ctx.imageSmoothingQuality='high';
+    ctx.drawImage(work,0,0,canvas.width,canvas.height);
+  }finally{ctx.restore();work.width=work.height=1;}
 }

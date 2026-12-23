@@ -2,7 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101216">
+<meta name="theme-color" content="#111315">
+<meta name="color-scheme" content="dark light">
+<script>
+// Resolve the palette before the stylesheet paints, including in private browsing.
+(() => {
+  let saved; try { saved = localStorage.getItem('framefold.theme'); } catch {}
+  const choice = saved === 'light' || saved === 'dark';
+  const light = choice ? saved === 'light' : !!window.matchMedia?.('(prefers-color-scheme: light)').matches;
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  if (choice) document.documentElement.dataset.themeChoice = saved;
+  document.querySelector('meta[name="theme-color"]').content = light ? '#f7f6f2' : '#111315';
+})();
+</script>
 <meta name="description" content="Framefold is a local-first studio for shaping video loops and photographs, right in your browser.">
 <title>Framefold | Video &amp; photo studio</title>
 <link rel="icon" type="image/svg+xml" href="./logo.svg">
@@ -13,6 +25,8 @@
 <symbol id="i-mark" viewBox="0 0 64 64"><path d="M12 26V18a6 6 0 0 1 6-6h18l16 16-14 14M52 38v8a6 6 0 0 1-6 6H28L12 36l14-14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 4.5v15m10-15v15M3 10h4m10 0h4M3 14h4m10 0h4"/></symbol>
 <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 5"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4m-10.6 10.6-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.4 14.6A8.8 8.8 0 0 1 9.4 3.6a9 9 0 1 0 11 11Z"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 12 7-12 7z" fill="currentColor" stroke="none"/></symbol>
@@ -25,35 +39,43 @@
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
 <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="10" cy="17" r="2" fill="currentColor" stroke="none"/></symbol>
 </svg>
-<div class="app">
+<div class="app" data-empty="true">
 <header class="topbar">
-<div class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark"/></svg><span>Framefold</span><span class="brand-sub">Studio</span></div>
+<div class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark"/></svg><span>Framefold</span></div>
 <nav class="mode-switch" aria-label="Editing workspace"><button class="mode" type="button" data-mode="video" aria-pressed="true"><svg aria-hidden="true"><use href="#i-film"/></svg><span>Video</span></button><button class="mode" type="button" data-mode="photo" aria-pressed="false"><svg aria-hidden="true"><use href="#i-photo"/></svg><span>Photo</span></button></nav>
-<div class="header-actions"><button id="open-file" type="button" class="button secondary"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Open<span class="desktop-label"> file</span></span></button><button id="export" class="button primary" type="button" disabled><svg aria-hidden="true"><use href="#i-export"/></svg><span>Export</span></button></div>
+<div class="header-tools"><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme"><svg class="sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+<div class="header-actions" hidden><button id="open-file" title="Replace file" aria-label="Replace file" type="button" class="button secondary"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Replace</span></button><button id="export" class="button primary" type="button" disabled><svg aria-hidden="true"><use href="#i-export"/></svg><span>Export</span></button></div></div>
 <input id="file" type="file" accept="video/*" hidden>
 </header>
 <main class="workspace">
 <section class="editor" aria-label="Media preview">
-<div class="doc-head">
-<div class="doc-title"><h1 id="doc-name">Untitled video</h1><p id="doc-meta">Start with a clip, then make it yours.</p></div>
+<div class="doc-head" hidden>
+<div class="doc-title"><h1 id="doc-name" tabindex="-1">Untitled video</h1><p id="doc-meta">Start with a clip, then make it yours.</p></div>
 <div class="doc-actions"><button id="compare" class="button ghost" type="button" hidden disabled aria-pressed="false"><svg aria-hidden="true"><use href="#i-compare"/></svg>Original</button><button id="reset" class="button ghost" type="button" disabled><svg aria-hidden="true"><use href="#i-rotate"/></svg>Reset<span class="desktop-label"> edits</span></button></div>
 </div>
 <div class="stage" id="stage">
-<div class="stage-grid" aria-hidden="true"></div>
+
 <div id="output-tag" class="stage-label" hidden>Preview</div><div id="preview-info" class="stage-label stage-label-right" hidden></div>
-<div id="empty" class="empty"><div class="fold-illustration" aria-hidden="true"><div class="fold-sheet a"><span></span></div><div class="fold-sheet b"><span></span></div><div class="fold-sheet c"><svg aria-hidden="true"><use href="#i-mark"/></svg></div></div><h2 id="empty-title">Make time go both ways.</h2><p id="empty-text">Drop a clip here to crop, stretch, reverse or turn it into a repeating loop.</p><div class="empty-actions"><button id="pick" class="button primary" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg><span id="pick-label">Choose video</span></button><button id="sample" class="button secondary" type="button">Try a sample</button></div><p class="filehint" id="filehint">MP4, WebM, MOV</p></div>
+<div id="empty" class="empty">
+<svg class="welcome-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-mark"/></svg>
+<h1 id="empty-title">Make a video loop.</h1><p id="empty-text">Open a clip to trim it and play it back and forth.</p>
+<div class="empty-actions"><button id="pick" class="button primary" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg><span id="pick-label">Choose video</span></button><button id="sample" class="button sample-link" type="button">Try a sample</button></div>
+<p class="filehint" id="filehint">Or drop a video here</p></div>
 <div id="canvas-wrap" class="canvas-wrap" hidden><canvas id="preview" aria-label="Edited media preview"></canvas></div>
 <div id="loading" class="loading-overlay" hidden role="status"><span class="spinner"></span><span id="loading-text">Opening media…</span></div>
 </div>
-<div id="transport" class="transport" aria-label="Timeline">
+<div id="transport" class="transport" aria-label="Timeline" hidden>
 <div class="timeline-head"><div class="transport-actions"><button id="rewind" class="icon-button" aria-label="Go to trim start" type="button" disabled><svg aria-hidden="true"><use href="#i-first"/></svg></button><button id="play" class="icon-button play" aria-label="Play preview" type="button" disabled><svg aria-hidden="true"><use href="#i-play"/></svg></button><span id="timecode" class="timecode">00:00.00 <span>/</span> 00:00.00</span></div><span id="loop-duration" class="timeline-copy">Loop preview</span></div>
 <div class="timeline-track" aria-label="Source time and trim selection"><div class="ruler" aria-hidden="true"></div><div class="trim-region" id="trim-region"><button type="button" id="trim-handle-start" class="trim-handle start" role="slider" aria-label="Trim in" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" disabled></button><button type="button" id="trim-handle-end" class="trim-handle end" role="slider" aria-label="Trim out" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" disabled></button></div><input id="scrub" type="range" min="0" max="1" step=".01" value="0" aria-label="Seek through source video" disabled></div>
-<div class="timeline-foot"><label>In <input id="trim-start" type="number" min="0" max="1" step=".01" value="0" disabled aria-label="Trim start seconds"><span>s</span></label><label>Out <input id="trim-end" type="number" min="0" max="1" step=".01" value="1" disabled aria-label="Trim end seconds"><span>s</span></label><span class="keyboard-hint"><kbd>Space</kbd> Play / pause</span></div>
+
 </div>
-<div id="photo-footer" class="photo-footer" hidden><span id="photo-detail">Photo preview</span><span>Adjustments are non-destructive.</span></div>
-<div class="statusbar"><span id="status" role="status" aria-live="polite">Ready to edit</span><span class="privacy"><svg aria-hidden="true"><use href="#i-shield"/></svg>Files stay on your device</span></div>
+
 </section>
-<aside class="inspector" aria-labelledby="inspector-title"><div class="inspector-head"><div><h2 id="inspector-title">Inspector</h2><p id="inspector-description">Shape the motion and frame.</p></div><svg aria-hidden="true"><use href="#i-settings"/></svg></div><div id="inspector-controls"></div><div class="inspector-foot"><span>Framefold</span><span>Local-first editor</span></div></aside>
+<section class="inspector" aria-label="Edit media" hidden><div id="inspector-controls"></div>
+<details id="advanced" class="advanced"><summary>Advanced</summary><div class="advanced-body">
+<section id="precise-trim" class="control-section"><h3>Precise trim</h3><div class="timeline-foot"><label>In <input id="trim-start" type="number" min="0" max="1" step=".01" value="0" disabled aria-label="Trim start seconds"><span>s</span></label><label>Out <input id="trim-end" type="number" min="0" max="1" step=".01" value="1" disabled aria-label="Trim end seconds"><span>s</span></label></div></section>
+<div id="advanced-controls"></div></div></details></section>
+<footer class="statusbar"><span id="status" role="status" aria-live="polite"></span><span class="privacy"><svg aria-hidden="true"><use href="#i-shield"/></svg>Files stay on your device</span></footer>
 </main>
 </div>
 <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title"><div class="dialog-head"><svg aria-hidden="true"><use href="#i-export"/></svg><h2 id="export-title">Preparing export</h2></div><p id="export-description">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><button id="cancel-export" type="button" class="button secondary">Cancel</button><a id="save-file" class="button primary" hidden>Save file</a><button id="done-export" type="button" class="button secondary" hidden>Done</button></dialog>

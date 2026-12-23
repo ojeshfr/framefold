@@ -2,8 +2,41 @@ import {drawPhoto, exportPhoto, photoSize, samplePhoto} from './photo.mjs';
 import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats} from './video.mjs';
 
 const $ = id => document.getElementById(id);
+const themeRoot=document.documentElement,themeButton=$('theme-toggle');
+const lightScheme=window.matchMedia?.('(prefers-color-scheme: light)');
+let themeAnimation;
+function labelTheme(){
+  const action=themeRoot.dataset.theme==='light'?'Switch to dark mode':'Switch to light mode';
+  themeButton.title=action;themeButton.setAttribute('aria-label',action);
+}
+function showTheme(theme){
+  if(theme===themeRoot.dataset.theme)return;
+  clearTimeout(themeAnimation);
+  themeRoot.classList.add('changing-theme');
+  themeRoot.dataset.theme=theme;
+  document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f7f6f2':'#111315';
+  labelTheme();
+  themeAnimation=setTimeout(()=>themeRoot.classList.remove('changing-theme'),300);
+}
+themeButton.addEventListener('click',()=>{
+  const next=themeRoot.dataset.theme==='light'?'dark':'light';
+  themeRoot.dataset.themeChoice=next;
+  try{localStorage.setItem('framefold.theme',next);}catch{}
+  showTheme(next);
+});
+const followSystem=()=>{if(!themeRoot.dataset.themeChoice)showTheme(lightScheme?.matches?'light':'dark');};
+if(lightScheme?.addEventListener)lightScheme.addEventListener('change',followSystem);
+else lightScheme?.addListener?.(followSystem);
+window.addEventListener('storage',event=>{
+  if(event.key!=='framefold.theme'&&event.key!==null)return;
+  if(event.newValue==='light'||event.newValue==='dark'){
+    themeRoot.dataset.themeChoice=event.newValue;showTheme(event.newValue);
+  }else{delete themeRoot.dataset.themeChoice;followSystem();}
+});
+labelTheme();
 const canvas = $('preview');
 const canvasWrap = $('canvas-wrap');
+const inspector = document.querySelector('.inspector');
 function fitPreview(){
   const availableWidth=canvasWrap.clientWidth,availableHeight=canvasWrap.clientHeight;
   if(!availableWidth||!availableHeight||!canvas.width||!canvas.height)return;
@@ -14,7 +47,7 @@ if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(ca
 else window.addEventListener('resize',fitPreview);
 const defaults = {
   video: () => ({start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,resolution:'720',repeats:1,format:'auto'}),
-  photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
+  photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent',glitchSeed:null,glitchIntensity:70})
 };
 const sessions = {
   video:{source:null,name:'Untitled video',settings:defaults.video(),time:0},
@@ -57,7 +90,7 @@ function syncDisabled() {
   $('compare').disabled=!ready()||busy||exporting;
   const timelineReady=mode==='video'&&ready()&&!busy&&!exporting;
   ['play','rewind','scrub','trim-start','trim-end','trim-handle-start','trim-handle-end'].forEach(id=>$(id).disabled=!timelineReady);
-  $('inspector-controls').querySelectorAll('button,input,select').forEach(el=>{
+  inspector.querySelectorAll('button,input,select').forEach(el=>{
     el.disabled=!ready()||busy||exporting||el.dataset.unsupported==='true';
   });
 }
@@ -86,47 +119,55 @@ function range(label,key,min,max,step) {
 function select(label,key,options) {
   return '<label class="control-row" for="ctl-'+key+'">'+label+'<select id="ctl-'+key+'" data-key="'+key+'">'+options.map(([value,text])=>'<option value="'+value+'"'+(String(activeSettings()[key])===String(value)?' selected':'')+'>'+text+'</option>').join('')+'</select></label>';
 }
+const ratios=[['original','Original'],['1:1','Square (1:1)'],['9:16','Portrait (9:16)'],['4:5','Portrait (4:5)'],['16:9','Wide (16:9)'],['3:2','Photo (3:2)']];
 function frameControls() {
-  return segment('Aspect ratio','aspect',[['original','Original'],['1:1','1:1'],['9:16','9:16'],['4:5','4:5'],['16:9','16:9'],['3:2','3:2']],{className:'aspect',count:3})+
-    segment('Fit','fit',[['crop','Crop'],['contain','Contain'],['stretch','Stretch']])+
-    range('Stretch amount','stretch',0,100,1)+
-    '<div class="control-group"><p class="label">Transform</p><div class="toggle-row"><button id="rotate" type="button" class="toggle">'+icon('rotate')+'<span id="rotation-label">Rotate '+activeSettings().rotation+'°</span></button><button id="mirror" type="button" class="toggle" aria-pressed="'+activeSettings().mirror+'">'+icon('flip')+'Mirror</button></div></div>';
+  return segment('Fit','fit',[['crop','Crop'],['contain','Fit inside'],['stretch','Stretch']])+range('Stretch amount','stretch',0,100,1)+
+    '<div class="control-group"><p class="label">Orientation</p><div class="toggle-row"><button id="rotate" type="button" class="toggle">'+icon('rotate')+'<span id="rotation-label">Rotate</span></button><button id="mirror" type="button" class="toggle" aria-pressed="'+activeSettings().mirror+'">'+icon('flip')+'Mirror</button></div></div>';
 }
 function buildInspector() {
+  const aspect=select('Aspect ratio','aspect',ratios);
+  const frame=section('Framing',frameControls());
+  let essentials, advanced;
   if(mode==='video'){
-    $('inspector-description').textContent='Shape the motion and frame.';
-    const motion=segment('Loop direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Back ping']],{count:2})+
-      range('Speed','speed',.5,3,.05)+
-      '<details><summary>Motion timing</summary>'+segment('Easing','feel',[['linear','Linear'],['smooth','Smooth'],['snap','Snap']])+range('Turnaround pause','pause',0,1000,20)+'</details>';
-    const output=select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[24,'24 fps'],[30,'30 fps'],[60,'60 fps']])+
-      select('Short edge*','resolution',[['480','480p'],['720','720p'],['1080','1080p'],['1440','1440p']])+
-      select('Repeats','repeats',[[1,'1×'],[2,'2×'],[3,'3×'],[5,'5×'],[10,'10×']])+
-      segment('File format','format',[['auto','Auto'],['mp4','MP4'],['webm','WebM'],['gif','GIF']])+
-      '<p class="mini-note">*Long edge capped at 1920 px; loops up to 45 seconds. Exported video and GIF are silent.</p>';
-    $('inspector-controls').innerHTML=section('Motion',motion)+section('Frame',frameControls())+section('Export settings',output);
+    const direction=select('Direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Reverse ping-pong']]);
+    essentials=direction+aspect+range('Speed','speed',.5,3,.05);
+    const motion=segment('Easing','feel',[['linear','Linear'],['smooth','Smooth'],['snap','Snap']])+range('Pause at each turn','pause',0,1000,20);
+    const output=segment('Format','format',[['auto','Auto'],['mp4','MP4'],['webm','WebM'],['gif','GIF']])+
+      select('Resolution','resolution',[['480','480p'],['720','720p'],['1080','1080p'],['1440','1440p']])+
+      select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[24,'24 fps'],[30,'30 fps'],[60,'60 fps']])+
+      select('Repeats','repeats',[[1,'1 time'],[2,'2 times'],[3,'3 times'],[5,'5 times'],[10,'10 times']])+
+      '<p class="mini-note">Silent loops up to 45 seconds. Resolution sets the short edge; the long edge is limited to 1,920 px.</p>';
+    advanced=frame+section('Motion',motion)+section('Export settings',output);
   }else{
-    $('inspector-description').textContent='Compose and tune your image.';
-    const presets=['Original','Crisp','Warm','Noir'];
-    const adjustment='<div class="control-group"><p class="label">Look</p><div class="segmented" style="--count:4" aria-label="Color preset" role="group">'+presets.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>'+
-      range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1)+
-      '<details><summary>Finishing</summary>'+range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25)+'</details>';
-    const output=select('Long edge','resolution',[['full','Full'],['720','720 px'],['1080','1080 px'],['1440','1440 px']])+
-      segment('File format','format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']])+range('Quality','quality',.1,1,.01);
-    $('inspector-controls').innerHTML=section('Frame',frameControls())+section('Adjustments',adjustment)+section('Export settings',output);
+    const looks=['Original','Crisp','Warm','Noir','Glitchcore'];
+    const presets='<div class="control-group looks"><p class="label">Look</p><div class="segmented" style="--count:5" aria-label="Color preset" role="group">'+looks.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>';
+    essentials=presets+aspect;
+    const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
+    const finish=range('Glitch intensity','glitchIntensity',0,100,1)+range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
+    const output=segment('Format','format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']])+select('Long edge','resolution',[['full','Full size'],['720','720 px'],['1080','1080 px'],['1440','1440 px']])+range('Quality','quality',.1,1,.01);
+    advanced=frame+section('Light and color',light)+section('Effects',finish)+section('Export settings',output);
   }
-  syncInspector();
-  syncDisabled();
+  $('inspector-controls').innerHTML=essentials;
+  $('advanced-controls').innerHTML=advanced;
+  $('precise-trim').hidden=mode!=='video';
+  syncInspector();syncDisabled();
 }
 function syncInspector() {
   const settings=activeSettings();
-  $('inspector-controls').querySelectorAll('button[data-key]').forEach(el=>el.setAttribute('aria-pressed',String(String(settings[el.dataset.key])===el.dataset.val)));
-  $('inspector-controls').querySelectorAll('input[data-key],select[data-key]').forEach(el=>{
+  inspector.querySelectorAll('button[data-key]').forEach(el=>el.setAttribute('aria-pressed',String(String(settings[el.dataset.key])===el.dataset.val)));
+  inspector.querySelectorAll('input[data-key],select[data-key]').forEach(el=>{
     if(String(el.value)!==String(settings[el.dataset.key]))el.value=settings[el.dataset.key];
     const out=$('val-'+el.dataset.key);if(out)out.textContent=numberText(el.dataset.key,settings[el.dataset.key]);
   });
-  $('inspector-controls').querySelectorAll('[data-preset]').forEach(el=>el.setAttribute('aria-pressed',String(preset===el.dataset.preset)));
-  const stretch=$('inspector-controls').querySelector('[data-group="stretch"]'); if(stretch)stretch.hidden=settings.fit!=='stretch';
-  const quality=$('inspector-controls').querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
+  const glitchActive=Number.isInteger(settings.glitchSeed);
+  inspector.querySelectorAll('[data-preset]').forEach(el=>{
+    const isGlitch=el.dataset.preset==='Glitchcore';
+    el.setAttribute('aria-pressed',String(isGlitch?glitchActive:!glitchActive&&preset===el.dataset.preset));
+    if(isGlitch){el.textContent=glitchActive?'Shuffle':'Glitchcore';el.setAttribute('aria-label',glitchActive?'Shuffle Glitchcore look':'Apply a random Glitchcore look');}
+  });
+  const intensity=inspector.querySelector('[data-group="glitchIntensity"]');if(intensity)intensity.hidden=!glitchActive;
+  const stretch=inspector.querySelector('[data-group="stretch"]'); if(stretch)stretch.hidden=settings.fit!=='stretch';
+  const quality=inspector.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
   if($('rotation-label'))$('rotation-label').textContent='Rotate '+settings.rotation+'°';
   if($('mirror'))$('mirror').setAttribute('aria-pressed',String(settings.mirror));
   const fps60=$('ctl-fps')?.querySelector('option[value="60"]');if(fps60)fps60.disabled=settings.format==='gif';
@@ -134,27 +175,30 @@ function syncInspector() {
 function sizeFor(session,settings) {return mode==='video'?videoSize(session.source,settings):photoSize(session.source,settings);}
 function syncMeta() {
   const s=current(), has=ready(),isVideo=mode==='video';
+  document.querySelector('.app').dataset.empty=String(!has);
+  document.querySelector('.doc-head').hidden=!has;
+  document.querySelector('.header-actions').hidden=!has;
+  inspector.hidden=!has;
   $('doc-name').textContent=s.name;
   $('doc-meta').textContent=has?(isVideo?s.source.width+' × '+s.source.height+' px  /  '+s.source.duration.toFixed(2)+' s':s.source.naturalWidth+' × '+s.source.naturalHeight+' px'):(isVideo?'Start with a clip, then make it yours.':'Reframe an image and develop your own look.');
   $('empty').hidden=has;
   $('canvas-wrap').hidden=!has;
-  $('output-tag').hidden=!has;
+  $('output-tag').hidden=!has||!compare;
   $('output-tag').textContent=compare?'Original':'Edited preview';
   $('preview-info').hidden=!has;
   $('compare').hidden=isVideo;
   $('compare').setAttribute('aria-pressed',String(compare));
-  $('compare').innerHTML=icon('compare')+(compare?'Edited':'Original');
-  $('transport').hidden=!isVideo;
-  $('photo-footer').hidden=isVideo||!has;
+  $('compare').innerHTML=icon('compare')+(compare?'Show edits':'See original');
+  $('transport').hidden=!isVideo||!has;
   if(has){
-    try{const dim=sizeFor(s,compare?defaults.photo():s.settings); $('preview-info').textContent=dim.width+' × '+dim.height+' px'; $('photo-detail').textContent=dim.width+' × '+dim.height+' px';}catch{}
+    try{const dim=sizeFor(s,compare?defaults.photo():s.settings); $('preview-info').textContent=dim.width+' × '+dim.height+' px';}catch{}
   }
   if(isVideo)syncTimeline();
   syncDisabled();
 }
 function cachedTimes(session,repeats=session.settings.repeats){
   if(!session.source)return [];
-  const s=session.settings,key=JSON.stringify([s.start,s.end,s.mode,s.speed,s.fps,s.feel,s.pause,repeats,session.source.duration]);
+  const s=session.settings,key=JSON.stringify([s.start,s.end,s.mode,s.speed,s.fps,s.format,s.feel,s.pause,repeats,session.source.duration]);
   if(timelineCache.has(key))return timelineCache.get(key);
   const result=loopTimes({...s,repeats},session.source.duration);
   if(timelineCache.size>=4)timelineCache.delete(timelineCache.keys().next().value);
@@ -188,10 +232,10 @@ function updateMode(next) {
   const isVideo=mode==='video';
   $('file').accept=isVideo?'video/*,.mp4,.webm,.mov,.m4v':'image/*,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif';
   $('pick-label').textContent=isVideo?'Choose video':'Choose photo';
-  $('empty-title').textContent=isVideo?'Make time go both ways.':'Give every frame its own space.';
-  $('empty-text').textContent=isVideo?'Drop a clip here to crop, stretch, reverse or turn it into a repeating loop.':'Drop an image here to reframe, rotate or fine-tune light and color.';
-  $('filehint').textContent=isVideo?'MP4, WebM, MOV':'JPEG, PNG, WebP, GIF and supported image formats';
-  buildInspector();document.querySelector('.inspector').scrollTop=0;syncMeta();status(ready()?'Ready to edit':'Choose a '+mode+' to begin');
+  $('empty-title').textContent=isVideo?'Make a video loop.':'Edit a photo.';
+  $('empty-text').textContent=isVideo?'Open a clip to trim it and play it back and forth.':'Open a photo to crop it and adjust the colors.';
+  $('filehint').textContent=isVideo?'Or drop a video here':'Or drop a photo here';
+  $('advanced').open=false;buildInspector();syncMeta();status('');
   requestRender();
 }
 function stopPlayback() {
@@ -290,14 +334,14 @@ async function openMedia(file=null){
       s.time=0;
       if(!usableFormat('auto')&&usableFormat('gif'))s.settings.format='gif';
     }else{preset='Original';}
-    status('Ready to edit');
+    $('advanced').open=false;status('');
   }catch(err){source?.dispose?.();status(err.message||'Could not open this file.',true);}
-  finally{busy=false;$('loading').hidden=true;buildInspector();syncMeta();requestRender();}
+  finally{busy=false;$('loading').hidden=true;buildInspector();syncMeta();requestRender();if(source&&s.source===source)$('doc-name').focus({preventScroll:true});}
 }
 function setSetting(key,value){
   const settings=activeSettings();
   if(mode==='video'&&playing)stopPlayback();
-  if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality'].includes(key))value=Number(value);
+  if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality','glitchIntensity'].includes(key))value=Number(value);
   settings[key]=value;
   if(mode==='video'&&settings.format==='gif'&&settings.fps>30)settings.fps=30;
   if(mode==='photo'&&['brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette'].includes(key))preset='';
@@ -312,7 +356,13 @@ function choosePreset(name) {
     Warm:{brightness:103,contrast:105,saturation:110,warmth:26,sepia:8,blur:0,exposure:.1,vignette:8},
     Noir:{brightness:100,contrast:127,saturation:0,warmth:0,sepia:0,blur:0,exposure:0,vignette:25}
   };
-  Object.assign(activeSettings(),looks[name]);preset=name;compare=false;syncInspector();syncMeta();requestRender();
+  const settings=activeSettings();
+  if(name==='Glitchcore'){
+    const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+    if(!Number.isInteger(settings.glitchSeed))Object.assign(settings,looks.Original);
+    settings.glitchSeed=seed===settings.glitchSeed?((seed+1)>>>0):seed;
+  }else{if(!looks[name])return;Object.assign(settings,looks[name]);settings.glitchSeed=null;}
+  preset=name;compare=false;syncInspector();syncMeta();requestRender();
 }
 function seekTo(v){
   if(!sessions.video.source||mode!=='video')return;
@@ -383,18 +433,18 @@ async function doExport() {
 function cancelExport() {
   if(controller){controller.abort();$('cancel-export').disabled=true;$('cancel-export').textContent='Canceling…';}
 }
-$('inspector-controls').addEventListener('click',event=>{
+inspector.addEventListener('click',event=>{
   const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
   if(el.dataset.key!==undefined){setSetting(el.dataset.key,el.dataset.val);return;}
   if(el.dataset.preset){choosePreset(el.dataset.preset);return;}
   if(el.id==='rotate')setSetting('rotation',(activeSettings().rotation+90)%360);
   if(el.id==='mirror')setSetting('mirror',!activeSettings().mirror);
 });
-$('inspector-controls').addEventListener('input',event=>{
+inspector.addEventListener('input',event=>{
   const el=event.target;
   if(el.type==='range'&&el.dataset.key!==undefined&&ready()&&!busy&&!exporting)setSetting(el.dataset.key,el.value);
 });
-$('inspector-controls').addEventListener('change',event=>{
+inspector.addEventListener('change',event=>{
   const el=event.target;
   if(el.tagName==='SELECT'&&el.dataset.key!==undefined&&ready()&&!busy&&!exporting)setSetting(el.dataset.key,el.value);
 });
