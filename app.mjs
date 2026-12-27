@@ -1,5 +1,5 @@
 import {drawPhoto, exportPhoto, photoSize, samplePhoto} from './photo.mjs?v=6';
-import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats} from './video.mjs';
+import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS} from './video.mjs?v=7';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -37,6 +37,9 @@ labelTheme();
 const canvas = $('preview');
 const canvasWrap = $('canvas-wrap');
 const inspector = document.querySelector('.inspector');
+const exportDialog = $('export-dialog'), exportOptions = $('export-options');
+const controlRoots = [inspector, exportOptions];
+const controls = selector => controlRoots.flatMap(root=>[...root.querySelectorAll(selector)]);
 function fitPreview(){
   const availableWidth=canvasWrap.clientWidth,availableHeight=canvasWrap.clientHeight;
   if(!availableWidth||!availableHeight||!canvas.width||!canvas.height)return;
@@ -46,7 +49,7 @@ function fitPreview(){
 if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(canvasWrap);}
 else window.addEventListener('resize',fitPreview);
 const defaults = {
-  video: () => ({start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,resolution:'720',repeats:1,format:'auto'}),
+  video: () => ({start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
   photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
 };
 const sessions = {
@@ -80,12 +83,21 @@ function usableFormat(format) {
   try {const f=videoFormats();return format==='auto'?(f.mp4||f.webm):Boolean(f[format]);}
   catch {return format==='auto';}
 }
-function exportAvailable() {return mode==='photo' || usableFormat(activeSettings().format);}
+// Settings for newly opened or reset media, including the GIF fallback where video recording is missing.
+function freshSettings(selectedMode,source){
+  const settings=defaults[selectedMode]();
+  if(selectedMode==='video'){
+    settings.end=Math.min(source.duration,8);
+    // Small, because a ping-pong GIF at the default Balanced size exceeds the GIF limit after a few seconds.
+    if(!usableFormat('auto')&&usableFormat('gif')){settings.format='gif';settings.tier='small';}
+  }
+  return settings;
+}
 function syncDisabled() {
   document.querySelectorAll('.mode').forEach(el=>el.disabled=busy||exporting);
   $('open-file').disabled=busy||exporting;
   $('pick').disabled=busy||exporting;$('sample').disabled=busy||exporting;
-  $('export').disabled=!ready()||busy||exporting||!exportAvailable();
+  $('export').disabled=!ready()||busy||exporting;
   $('reset').disabled=!ready()||busy||exporting;
   $('compare').disabled=!ready()||busy||exporting;
   const timelineReady=mode==='video'&&ready()&&!busy&&!exporting;
@@ -110,6 +122,7 @@ function numberText(key,value) {
   if(key==='blur') return value+' px';
   if(key==='exposure') return (Number(value)>0?'+':'')+Number(value).toFixed(1)+' EV';
   if(key==='quality') return Math.round(value*100)+'%';
+  if(key==='bitrate') return Number(value)?Number(value)+' Mbps':'Automatic';
   return value+'%';
 }
 function range(label,key,min,max,step) {
@@ -132,39 +145,81 @@ function buildInspector() {
     const direction=select('Direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Reverse ping-pong']]);
     essentials=direction+aspect+range('Speed','speed',.5,3,.05);
     const motion=segment('Easing','feel',[['linear','Linear'],['smooth','Smooth'],['snap','Snap']])+range('Pause at each turn','pause',0,1000,20);
-    const output=segment('Format','format',[['auto','Auto'],['mp4','MP4'],['webm','WebM'],['gif','GIF']])+
-      select('Resolution','resolution',[['480','480p'],['720','720p'],['1080','1080p'],['1440','1440p']])+
-      select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[24,'24 fps'],[30,'30 fps'],[60,'60 fps']])+
-      select('Repeats','repeats',[[1,'1 time'],[2,'2 times'],[3,'3 times'],[5,'5 times'],[10,'10 times']])+
-      '<p class="mini-note">Silent loops up to 45 seconds. Resolution sets the short edge; the long edge is limited to 1,920 px.</p>';
-    advanced=frame+section('Motion',motion)+section('Export settings',output);
+    advanced=frame+section('Motion',motion);
   }else{
     const looks=['Original','Crisp','Warm','Noir'];
     const presets='<div class="control-group looks"><p class="label">Look</p><div class="segmented" style="--count:4" aria-label="Color preset" role="group">'+looks.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>';
     essentials=presets+aspect;
     const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
     const finish=range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
-    const output=segment('Format','format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']])+select('Long edge','resolution',[['full','Full size'],['720','720 px'],['1080','1080 px'],['1440','1440 px']])+range('Quality','quality',.1,1,.01);
-    advanced=frame+section('Light and color',light)+section('Effects',finish)+section('Export settings',output);
+    advanced=frame+section('Light and color',light)+section('Effects',finish);
   }
   $('inspector-controls').innerHTML=essentials;
   $('advanced-controls').innerHTML=advanced;
+  $('advanced-hint').textContent=mode==='video'?'Trim, framing and motion':'Framing, light and effects';
   $('precise-trim').hidden=mode!=='video';
   syncInspector();syncDisabled();
 }
+function buildExportOptions() {
+  if(mode==='photo'){
+    exportOptions.innerHTML=segment('Format','format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']])+
+      select('Long edge','resolution',[['full','Full size'],['720','720 px'],['1080','1080 px'],['1440','1440 px']])+range('Quality','quality',.1,1,.01);
+  }else{
+    const tiers=Object.entries(QUALITY_PRESETS).map(([id,p])=>'<button type="button" data-key="tier" data-val="'+id+'"><span class="quality-name">'+p.label+'<small>'+p.note+'</small></span><span class="quality-meta" data-meta="'+id+'"></span></button>').join('');
+    const custom=select('Resolution','resolution',[['source','Source size (max 1920 px)'],['1440','Up to 1440p'],['1080','Up to 1080p'],['720','Up to 720p'],['480','Up to 480p'],['360','Up to 360p']])+
+      range('Bitrate','bitrate',.25,16,.25)+
+      select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[24,'24 fps'],[30,'30 fps'],[60,'60 fps']])+
+      select('Repeats','repeats',[[1,'1 time'],[2,'2 times'],[3,'3 times'],[5,'5 times'],[10,'10 times']]);
+    exportOptions.innerHTML='<div class="control-group"><p class="label">Quality</p><div class="quality-list" role="group" aria-label="Quality">'+tiers+'</div></div>'+
+      segment('Format','format',[['auto','Auto'],['mp4','MP4'],['webm','WebM'],['gif','GIF']])+
+      '<details class="custom-quality"'+(activeSettings().tier==='custom'?' open':'')+'><summary>Custom</summary><div class="custom-body">'+custom+'</div></details>';
+  }
+  exportOptions.querySelectorAll('[data-unsupported]').forEach(el=>el.disabled=true);
+  syncInspector();
+}
+// Dimensions and size estimates for the sheet come from the same plan the encoder uses.
+function syncExportSheet() {
+  if(!ready()||!exportOptions.firstChild)return;
+  const s=current(),settings=s.settings;
+  let summary='',problem='';
+  try{
+    if(mode==='photo'){
+      const size=photoSize(s.source,settings);
+      summary=size.width+' × '+size.height+' px · '+settings.format.toUpperCase();
+    }else{
+      const gif=settings.format==='gif',plan=exportPlan(s.source,settings),q=videoQuality(settings);
+      for(const id of Object.keys(QUALITY_PRESETS)){
+        const option=exportPlan(s.source,{...settings,tier:id});
+        exportOptions.querySelector('[data-meta="'+id+'"]').textContent=option.width+' × '+option.height+(option.problem?'':' · ~'+filesize(option.estimatedBytes));
+      }
+      $('ctl-resolution').value=q.resolution;
+      const mbps=gif?0:plan.bitrate/1e6;
+      $('ctl-bitrate').value=mbps;
+      const rate=gif?'Not used by GIF':(q.mbps?'':'Auto · ')+Number(mbps.toFixed(2))+' Mbps';
+      $('val-bitrate').textContent=rate;$('ctl-bitrate').setAttribute('aria-valuetext',rate);
+      $('ctl-bitrate').disabled=gif;
+      problem=plan.problem||(usableFormat(settings.format)?'':'This format is not available in this browser.');
+      summary=outputType(settings,plan).toUpperCase()+' · '+plan.width+' × '+plan.height+' · '+plan.fps+' fps · '+plan.duration.toFixed(1)+' s\nAbout '+filesize(plan.estimatedBytes)+(gif?' (rough estimate)':' (estimate)')+' · no audio';
+    }
+  }catch(err){problem=err.message||'These settings cannot be exported.';}
+  $('export-summary').textContent=problem||summary;
+  $('export-summary').classList.toggle('error',Boolean(problem));
+  $('start-export').disabled=Boolean(problem)||busy||exporting;
+}
 function syncInspector() {
   const settings=activeSettings();
-  inspector.querySelectorAll('button[data-key]').forEach(el=>el.setAttribute('aria-pressed',String(String(settings[el.dataset.key])===el.dataset.val)));
-  inspector.querySelectorAll('input[data-key],select[data-key]').forEach(el=>{
+  controls('button[data-key]').forEach(el=>el.setAttribute('aria-pressed',String(String(settings[el.dataset.key])===el.dataset.val)));
+  controls('input[data-key],select[data-key]').forEach(el=>{
     if(String(el.value)!==String(settings[el.dataset.key]))el.value=settings[el.dataset.key];
     const out=$('val-'+el.dataset.key);if(out)out.textContent=numberText(el.dataset.key,settings[el.dataset.key]);
   });
   inspector.querySelectorAll('[data-preset]').forEach(el=>el.setAttribute('aria-pressed',String(preset===el.dataset.preset)));
   const stretch=inspector.querySelector('[data-group="stretch"]'); if(stretch)stretch.hidden=settings.fit!=='stretch';
-  const quality=inspector.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
+  const quality=exportOptions.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
   if($('rotation-label'))$('rotation-label').textContent='Rotate '+settings.rotation+'°';
   if($('mirror'))$('mirror').setAttribute('aria-pressed',String(settings.mirror));
   const fps60=$('ctl-fps')?.querySelector('option[value="60"]');if(fps60)fps60.disabled=settings.format==='gif';
+  syncExportSheet();
 }
 function sizeFor(session,settings) {return mode==='video'?videoSize(session.source,settings):photoSize(session.source,settings);}
 function syncMeta() {
@@ -228,7 +283,8 @@ function updateMode(next) {
   $('pick-label').textContent=isVideo?'Choose video':'Choose photo';
   $('empty-title').textContent=isVideo?'Make a video loop.':'Edit a photo.';
   $('empty-text').textContent=isVideo?'Open a clip to trim it and play it back and forth.':'Open a photo to crop it and adjust the colors.';
-  $('filehint').textContent=isVideo?'Or drop a video here':'Or drop a photo here';
+  exportOptions.innerHTML='';
+  $('filehint').textContent=isVideo?'MP4, MOV or WebM up to 250 MB':'JPEG, PNG or WebP up to 100 MB';
   $('advanced').open=false;buildInspector();syncMeta();status('');
   requestRender();
 }
@@ -273,7 +329,8 @@ async function renderLoop(){
       if(selectedMode==='photo'&&compare)settings=defaults.photo();
       if(selectedMode==='photo'&&!compare&&settings.format==='jpeg'&&settings.background==='transparent')settings.background='#ffffff';
       $('canvas-wrap').dataset.transparent=String(selectedMode==='photo'&&settings.background==='transparent');
-      const output=selectedMode==='video'?videoSize(s.source,settings):photoSize(s.source,settings);
+      // The video preview stays sharp whatever export quality is selected.
+      const output=selectedMode==='video'?videoSize(s.source,{...settings,tier:'custom',resolution:'source'}):photoSize(s.source,settings);
       const maxSide=selectedMode==='photo'?1000:840;
       const scale=Math.min(1,maxSide/Math.max(output.width,output.height));
       const w=Math.max(1,Math.round(output.width*scale)),h=Math.max(1,Math.round(output.height*scale));
@@ -334,12 +391,8 @@ async function openMedia(file=null){
       selectedMode==='video'?75000:30000,'Opening this '+selectedMode+' took too long. Try again or choose a different file.');
     s.source?.dispose?.();
     s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');
-    s.settings=defaults[selectedMode]();
-    if(selectedMode==='video'){
-      s.settings.end=Math.min(source.duration,8);
-      s.time=0;
-      if(!usableFormat('auto')&&usableFormat('gif'))s.settings.format='gif';
-    }else{preset='Original';}
+    s.settings=freshSettings(selectedMode,source);
+    if(selectedMode==='video')s.time=0;else preset='Original';
     $('advanced').open=false;status('');
   }catch(err){source?.dispose?.();status(err.message||'Could not open this file.',true);}
   finally{busy=false;$('loading').hidden=true;buildInspector();syncMeta();requestRender();if(source&&s.source===source)$('doc-name').focus({preventScroll:true});}
@@ -347,13 +400,22 @@ async function openMedia(file=null){
 function setSetting(key,value){
   const settings=activeSettings();
   if(mode==='video'&&playing)stopPlayback();
-  if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality'].includes(key))value=Number(value);
+  if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality','bitrate'].includes(key))value=Number(value);
+  if(mode==='video'){
+    // Editing resolution or bitrate by hand leaves the preset, starting from what it was using.
+    if((key==='resolution'||key==='bitrate')&&settings.tier!=='custom'){
+      settings.resolution=videoQuality(settings).resolution;settings.bitrate=0;settings.tier='custom';
+    }
+    if(key==='tier')settings.bitrate=0;
+  }
   settings[key]=value;
   if(mode==='video'&&settings.format==='gif'&&settings.fps>30)settings.fps=30;
   if(mode==='photo'&&['brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette'].includes(key))preset='';
   if(compare)compare=false;
   syncInspector();syncMeta();
-  if(mode==='photo'&&key==='format'||!['format','quality','repeats'].includes(key))requestRender();
+  // Export-only settings leave the preview pixels alone.
+  const exportOnly=mode==='video'?['format','repeats','tier','resolution','bitrate']:['quality'];
+  if(!exportOnly.includes(key))requestRender();
 }
 function choosePreset(name) {
   const looks={
@@ -387,7 +449,7 @@ function trimChange(key,raw){
 function resetEdits(){
   if(!ready()||busy||exporting)return;
   stopPlayback();compare=false;
-  const s=current();s.settings=defaults[mode]();if(mode==='video'){s.settings.end=Math.min(s.source.duration,8);s.time=0;}else preset='Original';
+  const s=current();s.settings=freshSettings(mode,s.source);if(mode==='video')s.time=0;else preset='Original';
   buildInspector();syncMeta();status('Edits reset. Original media is unchanged.');requestRender();
 }
 function clearExport(){
@@ -398,6 +460,16 @@ function prepareDownload(result){
   clearExport();exportUrl=URL.createObjectURL(result.blob);
   $('save-file').href=exportUrl;$('save-file').download=result.filename;$('save-file').hidden=false;
 }
+function showSetup(){
+  clearExport();
+  $('export-title').textContent=mode==='video'?'Export video':'Export photo';
+  $('export-setup').hidden=false;$('export-status').hidden=true;$('close-export').hidden=false;
+  buildExportOptions();syncDisabled();
+}
+function openExport(){
+  if(!ready()||busy||exporting)return;
+  stopPlayback();showSetup();exportDialog.showModal();exportDialog.scrollTop=0;
+}
 function showProgress(value){
   if(typeof value==='object'&&value)value=value.progress;
   if(!Number.isFinite(value))return;
@@ -405,14 +477,17 @@ function showProgress(value){
   $('export-progress').value=pct;$('export-percent').textContent=pct+'%';
 }
 async function doExport() {
-  if(!ready()||busy||exporting||!exportAvailable())return;
+  if(!ready()||busy||exporting||$('start-export').disabled)return;
   stopPlayback();exporting=true;renderRevision++;renderPending=false;
   clearExport();controller=new AbortController();
   const selectedMode=mode,s=current(),settings={...s.settings};
   $('export-title').textContent='Preparing export';$('export-description').textContent=selectedMode==='video'?'Encoding frames on your device. Keep this tab open.':'Rendering your photograph locally.';
-  $('cancel-export').hidden=false;$('cancel-export').disabled=false;$('cancel-export').textContent='Cancel';$('done-export').hidden=true;
+  $('cancel-export').hidden=false;$('cancel-export').disabled=false;$('cancel-export').textContent='Cancel';$('done-export').hidden=true;$('back-export').hidden=true;
   $('export-progress').hidden=false;showProgress(0);
-  $('export-dialog').showModal();syncDisabled();status('Export in progress…');
+  $('export-setup').hidden=true;$('export-status').hidden=false;$('close-export').hidden=true;
+  // The Export button just disappeared; keep keyboard focus inside the sheet.
+  $('cancel-export').focus();
+  syncDisabled();status('Export in progress…');
   try{
     // An in-flight preview seek uses the same video queue. Let it complete before export.
     while(renderRunning)await new Promise(resolve=>setTimeout(resolve,20));
@@ -421,7 +496,9 @@ async function doExport() {
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
     prepareDownload(result);showProgress(1);
     $('export-title').textContent='Export ready';
-    $('export-description').textContent=result.width+' × '+result.height+' px, '+filesize(result.blob.size)+'. Choose Save file to download '+result.filename+'.';
+    const original=selectedMode==='video'?s.source.size:0;
+    $('export-description').textContent=filesize(result.blob.size)+' · '+result.width+' × '+result.height+' px · '+result.filename+
+      (original?'\nSource file: '+filesize(original)+(result.blob.size>=original?'. For a smaller file, choose a lower quality.':'.'):'');
     status('Export ready: '+result.filename);
   }catch(err){
     const canceled=err.name==='AbortError'||controller.signal.aborted;
@@ -430,27 +507,31 @@ async function doExport() {
     $('export-progress').hidden=true;$('export-percent').textContent='';
     status(canceled?'Export canceled':$('export-description').textContent,!canceled);
   }finally{
-    exporting=false;controller=null;$('cancel-export').hidden=true;$('done-export').hidden=false;syncDisabled();requestRender();
+    exporting=false;controller=null;$('cancel-export').hidden=true;$('done-export').hidden=false;$('back-export').hidden=false;$('close-export').hidden=false;syncDisabled();requestRender();
+    // Escape can close the sheet mid-export, while the header button is still disabled.
+    $(!exportDialog.open?'export':$('save-file').hidden?'back-export':'save-file').focus();
   }
 }
 function cancelExport() {
   if(controller){controller.abort();$('cancel-export').disabled=true;$('cancel-export').textContent='Canceling…';}
 }
-inspector.addEventListener('click',event=>{
-  const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
-  if(el.dataset.key!==undefined){setSetting(el.dataset.key,el.dataset.val);return;}
-  if(el.dataset.preset){choosePreset(el.dataset.preset);return;}
-  if(el.id==='rotate')setSetting('rotation',(activeSettings().rotation+90)%360);
-  if(el.id==='mirror')setSetting('mirror',!activeSettings().mirror);
-});
-inspector.addEventListener('input',event=>{
-  const el=event.target;
-  if(el.type==='range'&&el.dataset.key!==undefined&&ready()&&!busy&&!exporting)setSetting(el.dataset.key,el.value);
-});
-inspector.addEventListener('change',event=>{
-  const el=event.target;
-  if(el.tagName==='SELECT'&&el.dataset.key!==undefined&&ready()&&!busy&&!exporting)setSetting(el.dataset.key,el.value);
-});
+for(const root of controlRoots){
+  root.addEventListener('click',event=>{
+    const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
+    if(el.dataset.key!==undefined){setSetting(el.dataset.key,el.dataset.val);return;}
+    if(el.dataset.preset){choosePreset(el.dataset.preset);return;}
+    if(el.id==='rotate')setSetting('rotation',(activeSettings().rotation+90)%360);
+    if(el.id==='mirror')setSetting('mirror',!activeSettings().mirror);
+  });
+  root.addEventListener('input',event=>{
+    const el=event.target;
+    if(el.type==='range'&&el.dataset.key!==undefined&&ready()&&!busy&&!exporting)setSetting(el.dataset.key,el.value);
+  });
+  root.addEventListener('change',event=>{
+    const el=event.target;
+    if(el.tagName==='SELECT'&&el.dataset.key!==undefined&&ready()&&!busy&&!exporting)setSetting(el.dataset.key,el.value);
+  });
+}
 document.querySelectorAll('.mode').forEach(el=>el.addEventListener('click',()=>updateMode(el.dataset.mode)));
 $('open-file').addEventListener('click',()=>$('file').click());$('pick').addEventListener('click',()=>$('file').click());
 $('file').addEventListener('change',()=>{const file=$('file').files?.[0];$('file').value='';if(file)void openMedia(file);});
@@ -475,13 +556,20 @@ for(const key of ['start','end']){
   handle.addEventListener('keydown',e=>{if(!sessions.video.source)return;const s=sessions.video;let value=s.settings[key],delta=e.shiftKey?.01:.1;if(e.key==='ArrowLeft'||e.key==='ArrowDown')value-=delta;else if(e.key==='ArrowRight'||e.key==='ArrowUp')value+=delta;else if(e.key==='Home')value=key==='start'?0:s.settings.start+.01;else if(e.key==='End')value=key==='start'?s.settings.end-.01:s.source.duration;else return;e.preventDefault();trimChange(key,value);});
 }
 $('compare').addEventListener('click',()=>{compare=!compare;syncMeta();requestRender();});
-$('reset').addEventListener('click',resetEdits);$('export').addEventListener('click',()=>void doExport());
+$('reset').addEventListener('click',resetEdits);$('export').addEventListener('click',openExport);
+$('start-export').addEventListener('click',()=>void doExport());
 $('cancel-export').addEventListener('click',cancelExport);
-$('done-export').addEventListener('click',()=>{$('export-dialog').close();$('cancel-export').textContent='Cancel';});
-$('export-dialog').addEventListener('close',()=>{clearExport();});
-$('export-dialog').addEventListener('cancel',e=>{if(exporting){e.preventDefault();cancelExport();}else $('cancel-export').textContent='Cancel';});
+$('back-export').addEventListener('click',()=>{
+  showSetup();
+  (exportOptions.querySelector('button[aria-pressed=true]:not(:disabled)')||$('close-export')).focus();
+});
+$('close-export').addEventListener('click',()=>exportDialog.close());
+$('done-export').addEventListener('click',()=>exportDialog.close());
+// The close event arrives after close() returns, so the sheet may already be open again.
+exportDialog.addEventListener('close',()=>{if(exportDialog.open)return;cancelExport();clearExport();exportOptions.innerHTML='';});
+exportDialog.addEventListener('cancel',e=>{if(exporting){e.preventDefault();cancelExport();}});
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,summary,[contenteditable]')||exporting||busy||mode!=='video'||!ready())return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,summary,[contenteditable]')||exportDialog.open||exporting||busy||mode!=='video'||!ready())return;
   if(e.code==='Space'){e.preventDefault();void beginPlayback();}
   else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();seekTo(sessions.video.time+(e.code==='ArrowLeft'?-1:1)/sessions.video.settings.fps);}
 });

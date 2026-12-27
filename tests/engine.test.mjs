@@ -21,7 +21,8 @@ test('large photos stay inside the documented canvas bounds', () => {
 });
 
 test('video preserves the output aspect and constrains the long edge for encoding', () => {
-  assert.deepEqual(videoSize(landscape, {aspect: '9:16', resolution: 720}), {width: 720, height: 1280});
+  // A 9:16 crop of 1080p footage is only 607 px wide, so 720p must not enlarge it.
+  assert.deepEqual(videoSize(landscape, {aspect: '9:16', resolution: 720}), {width: 606, height: 1080});
   assert.deepEqual(videoSize(landscape, {rotation: 90, resolution: 720}), {width: 720, height: 1280});
   const {width, height} = videoSize({width: 4000, height: 240}, {resolution: 1440});
   assert.equal(width, 1920);

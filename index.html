@@ -18,7 +18,7 @@
 <meta name="description" content="Framefold is a local-first studio for shaping video loops and photographs, right in your browser.">
 <title>Framefold | Video &amp; photo studio</title>
 <link rel="icon" type="image/svg+xml" href="./logo.svg">
-<link rel="stylesheet" href="./styles.css?v=6">
+<link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -37,7 +37,7 @@
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4.5-3.5 7.7-8 9-4.5-1.3-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
 <symbol id="i-compare" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14m-6-4 3-3"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
-<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="10" cy="17" r="2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
 </svg>
 <div class="app" data-empty="true">
 <header class="topbar">
@@ -60,7 +60,7 @@
 <svg class="welcome-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-mark"/></svg>
 <h1 id="empty-title">Make a video loop.</h1><p id="empty-text">Open a clip to trim it and play it back and forth.</p>
 <div class="empty-actions"><button id="pick" class="button primary" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg><span id="pick-label">Choose video</span></button><button id="sample" class="button sample-link" type="button">Try a sample</button></div>
-<p class="filehint" id="filehint">Or drop a video here</p></div>
+<p class="filehint"><span id="filehint">MP4, MOV or WebM up to 250 MB</span><span class="drop-hint"> · or drop it here</span></p></div>
 <div id="canvas-wrap" class="canvas-wrap" hidden><canvas id="preview" aria-label="Edited media preview"></canvas></div>
 <div id="loading" class="loading-overlay" hidden role="status"><span class="spinner"></span><span id="loading-text">Opening media…</span></div>
 </div>
@@ -69,16 +69,27 @@
 <div class="timeline-track" aria-label="Source time and trim selection"><div class="ruler" aria-hidden="true"></div><div class="trim-region" id="trim-region"><button type="button" id="trim-handle-start" class="trim-handle start" role="slider" aria-label="Trim in" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" disabled></button><button type="button" id="trim-handle-end" class="trim-handle end" role="slider" aria-label="Trim out" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" disabled></button></div><input id="scrub" type="range" min="0" max="1" step=".01" value="0" aria-label="Seek through source video" disabled></div>
 
 </div>
-
+<ul class="facts">
+<li><strong>Private</strong><span>Your files never leave this device.</span></li>
+<li><strong>Simple</strong><span>Trim, reframe and adjust in one place.</span></li>
+<li><strong>Your size</strong><span>Choose the quality before you save.</span></li>
+</ul>
 </section>
 <section class="inspector" aria-label="Edit media" hidden><div id="inspector-controls"></div>
-<details id="advanced" class="advanced"><summary>Advanced</summary><div class="advanced-body">
+<details id="advanced" class="advanced"><summary><span>Adjust</span><small id="advanced-hint">Trim, framing and motion</small></summary><div class="advanced-body">
 <section id="precise-trim" class="control-section"><h3>Precise trim</h3><div class="timeline-foot"><label>In <input id="trim-start" type="number" min="0" max="1" step=".01" value="0" disabled aria-label="Trim start seconds"><span>s</span></label><label>Out <input id="trim-end" type="number" min="0" max="1" step=".01" value="1" disabled aria-label="Trim end seconds"><span>s</span></label></div></section>
 <div id="advanced-controls"></div></div></details></section>
 <footer class="statusbar"><span id="status" role="status" aria-live="polite"></span><span class="privacy"><svg aria-hidden="true"><use href="#i-shield"/></svg>Files stay on your device</span></footer>
 </main>
 </div>
-<dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title"><div class="dialog-head"><svg aria-hidden="true"><use href="#i-export"/></svg><h2 id="export-title">Preparing export</h2></div><p id="export-description">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><button id="cancel-export" type="button" class="button secondary">Cancel</button><a id="save-file" class="button primary" hidden>Save file</a><button id="done-export" type="button" class="button secondary" hidden>Done</button></dialog>
+<dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
+<div class="dialog-head"><h2 id="export-title">Export</h2><button id="close-export" type="button" class="icon-button" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+<div id="export-setup">
+<div id="export-options"></div>
+<div class="export-footer"><p id="export-summary" class="export-summary" aria-live="polite"></p><button id="start-export" type="button" class="button primary">Export</button></div>
+</div>
+<div id="export-status" hidden><p id="export-description" aria-live="polite">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><a id="save-file" class="button primary" hidden>Save file</a><button id="cancel-export" type="button" class="button secondary">Cancel</button><button id="back-export" type="button" class="button secondary" hidden>Change settings</button><button id="done-export" type="button" class="button ghost" hidden>Done</button></div>
+</dialog>
 <noscript><div class="noscript">Framefold needs JavaScript to edit media on your device.</div></noscript>
-<script type="module" src="./app.mjs?v=6"></script>
+<script type="module" src="./app.mjs?v=7"></script>
 </body></html>

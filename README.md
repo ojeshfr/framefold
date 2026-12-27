@@ -11,6 +11,7 @@ Open a file, make the basic edits, and export. Advanced controls stay out of the
 - Video: trim and scrub, play forward or reverse, bounce, vary speed and turnaround, select repeats, frame rate and export size, rotate and mirror.
 - Photo: crop, contain or stretch to common social aspect ratios, rotate and mirror, adjust light and color, apply presets, and compare with the original.
 - Export: PNG, JPEG and WebP for photos; GIF and browser-supported MP4/WebM for video, with progress and cancellation.
+- Video quality: Original, High (up to 1080p), Balanced (up to 720p) and Small (up to 480p), or a custom resolution, bitrate and frame rate. Footage is never enlarged, and the long edge is limited to 1920 px, including for Original. Size estimates are approximate because browser encoders treat the bitrate as a target; GIF has no bitrate setting. On 1080p or smaller footage, Original and High share a frame size and differ only in target bitrate, so simple footage can save at the same size with either. Where video recording is unavailable, GIF is preselected at Small.
 - Local import and original generated demo media. No uploads, account, backend or external CDN. Media is decoded and rendered in your browser; the static website itself is served from GitHub Pages.
 
 ## Run locally

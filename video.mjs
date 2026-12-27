@@ -5,15 +5,43 @@ const ratioFor={'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2};
 const seekQueues=new WeakMap();
 const abortError=()=>new DOMException('Export canceled','AbortError');
 const checkAbort=signal=>{if(signal?.aborted) throw abortError()};
-const even=v=>Math.max(2,Math.round(v/2)*2);
+// Encoders want even dimensions; rounding down keeps the output from exceeding the source.
+const even=v=>Math.max(2,Math.floor((v+1e-6)/2)*2);
+export const QUALITY_PRESETS=Object.freeze({
+ original:Object.freeze({label:'Original',note:'Source size, max 1920 px',resolution:'source',bitsPerPixel:.2}),
+ high:Object.freeze({label:'High',note:'Up to 1080p',resolution:'1080',bitsPerPixel:.15}),
+ balanced:Object.freeze({label:'Balanced',note:'Up to 720p',resolution:'720',bitsPerPixel:.12}),
+ small:Object.freeze({label:'Small',note:'Up to 480p',resolution:'480',bitsPerPixel:.06})
+});
+// Automatic custom bitrate follows the matching preset, so a lower resolution never asks for a bigger file.
+const autoBitsPerPixel={source:.2,1440:.15,1080:.15,720:.12,480:.06,360:.06};
+// A preset tier wins; otherwise ('custom' or unset) the manual resolution and bitrate apply.
+export function videoQuality(settings={}){
+ if(Object.hasOwn(QUALITY_PRESETS,settings.tier)){
+  const {resolution,bitsPerPixel}=QUALITY_PRESETS[settings.tier];
+  return {tier:settings.tier,resolution,bitsPerPixel,mbps:0};
+ }
+ const resolution=String(settings.resolution??'720');
+ return {tier:'custom',resolution,bitsPerPixel:autoBitsPerPixel[resolution]??autoBitsPerPixel[720],mbps:Math.max(0,num(settings.bitrate,0))};
+}
+export function videoBitrate(size,fps,settings={}){
+ const q=videoQuality(settings);
+ return Math.round(clamp(q.mbps?q.mbps*1e6:size.width*size.height*fps*q.bitsPerPixel,250000,16000000));
+}
 export function videoSize(source,settings={}){
  const rot=((num(settings.rotation,0)%360)+360)%360, swap=rot===90||rot===270;
  const sw=swap?source.height:source.width,sh=swap?source.width:source.height;
  if(!(sw>0&&sh>0))throw new Error('Video dimensions are unavailable.');
  const ratio=ratioFor[settings.aspect]||sw/sh;
- const value=[480,720,1080,1440].includes(Number(settings.resolution))?Number(settings.resolution):720;
+ // Largest frame that never enlarges source pixels: inside the source when cropping or stretching,
+ // around it when fitting the whole picture.
+ const contain=settings.fit==='contain',wider=ratio>=sw/sh;
+ const nativeHeight=contain===wider?sh:sw/ratio,nativeShort=Math.min(nativeHeight,nativeHeight*ratio);
+ const {resolution}=videoQuality(settings);
+ const limit=resolution==='source'?Infinity:[360,480,720,1080,1440].includes(Number(resolution))?Number(resolution):720;
  // The resolution denotes the short edge, except for panoramic content, which is bounded.
- const w=ratio>=1?value*ratio:value,h=ratio>=1?value:value/ratio;
+ const short=Math.min(limit,nativeShort);
+ const w=ratio>=1?short*ratio:short,h=ratio>=1?short:short/ratio;
  const scale=Math.min(1,1920/Math.max(w,h));
  return {width:even(w*scale),height:even(h*scale)};
 }
@@ -69,7 +97,7 @@ async function openBlob(file,{label='Video',expectedDuration}={}){
   const duration=Number.isFinite(video.duration)&&video.duration>0?video.duration:((Number.isFinite(expectedDuration)&&expectedDuration>0)?expectedDuration:0);
   if(!duration)throw new Error('The video has no finite duration. Try a different clip.');
   if(!video.videoWidth||!video.videoHeight)throw new Error('No valid picture track was found.');
-  const source={video,url,duration,width:video.videoWidth,height:video.videoHeight,name:file.name||label,dispose};
+  const source={video,url,duration,width:video.videoWidth,height:video.videoHeight,size:file.size,name:file.name||label,dispose};
   await seek(source,0);
   return source;
  }catch(err){dispose();throw err}
@@ -120,11 +148,38 @@ export async function drawVideo(canvas,source,settings={},time,signal){
  seekQueues.set(source,operation);
  await operation;
 }
-function supportedMime(format='auto'){
- if(!globalThis.MediaRecorder)return '';
- const mp4=['video/mp4;codecs=avc1.42E01E','video/mp4'],webm=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
- const choices=format==='mp4'?mp4:format==='webm'?webm:[...mp4,...webm];
- return choices.find(m=>MediaRecorder.isTypeSupported(m))||'';
+export function videoMimeCandidates(format='auto',size){
+ // Above 720p, ask for an H.264 level that can hold the frame before the generic fallbacks.
+ const area=size?size.width*size.height:0;
+ const sized=area>1280*720?['video/mp4;codecs=avc1.'+(area>1920*1088?'640032':'640028')]:[];
+ const mp4=[...sized,'video/mp4;codecs=avc1.42E01E','video/mp4'],webm=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+ return format==='mp4'?mp4:format==='webm'?webm:[...mp4,...webm];
+}
+function supportedMimes(format,size){
+ if(!globalThis.MediaRecorder)return [];
+ return videoMimeCandidates(format,size).filter(m=>MediaRecorder.isTypeSupported(m));
+}
+function supportedMime(format='auto',size){return supportedMimes(format,size)[0]||''}
+export function outputType(settings={},size){
+ if(settings.format==='gif')return 'gif';
+ const mime=supportedMime(settings.format||'auto',size);
+ return mime?(mime.startsWith('video/mp4')?'mp4':'webm'):'';
+}
+// Single source of truth for the on-screen estimate and the encoder parameters.
+export function exportPlan(source,settings={}){
+ const fps=effectiveVideoFps(settings),size=videoSize(source,settings);
+ let times=[],problem='';
+ // An over-long trim is reported like any other limit, so sizes and controls still update.
+ try{times=loopTimes(settings,source.duration)}catch(err){problem=err.message}
+ const gif=settings.format==='gif',duration=times.length/fps,bitrate=gif?0:videoBitrate(size,fps,settings);
+ if(!problem){
+  if(!times.length)problem='Adjust the trim so the end is after the start.';
+  else if(times.length>1200||duration>45)problem='Export loops are limited to 45 seconds. Shorten the trim or reduce repeats.';
+  else if(gif&&size.width*size.height*times.length>160000000)problem='This GIF is too large. Choose Small quality, a shorter clip or fewer repeats.';
+ }
+ // GIF compression depends on the picture, so half a byte per pixel is only a rough guide.
+ const estimatedBytes=Math.round(gif?size.width*size.height*times.length*.5:bitrate*duration/8);
+ return {...size,fps,times,duration,bitrate,estimatedBytes,problem};
 }
 export function videoFormats(){
  return {mp4:!!supportedMime('mp4'),webm:!!supportedMime('webm'),gif:typeof Worker!=='undefined'};
@@ -143,7 +198,7 @@ async function bitmap(blob){
  try{img.src=url;await img.decode();return img}finally{URL.revokeObjectURL(url)}
 }
 const closeBitmap=b=>b?.close?.();
-function makeRecorder(canvas,fps,mime){
+function makeRecorder(canvas,fps,mimes,bitrate){
  if(typeof canvas.captureStream!=='function')throw new Error('This browser does not support local video capture; GIF remains available.');
  let stream;
  try{stream=canvas.captureStream(0)}catch{stream=canvas.captureStream(fps)}
@@ -151,9 +206,11 @@ function makeRecorder(canvas,fps,mime){
  if(typeof track.requestFrame!=='function'){
   stream.getTracks().forEach(t=>t.stop());stream=canvas.captureStream(fps);track=stream.getVideoTracks()[0];
  }
- const bitrate=clamp(canvas.width*canvas.height*fps*.14,850000,12000000);
- let recorder;
- try{recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:bitrate})}catch(err){stream.getTracks().forEach(t=>t.stop());throw new Error('The browser could not initialize the requested video codec. Choose another format.')}
+ let recorder,mime;
+ for(const candidate of mimes){
+  try{recorder=new MediaRecorder(stream,{mimeType:candidate,videoBitsPerSecond:bitrate});mime=candidate;break}catch{}
+ }
+ if(!recorder){stream.getTracks().forEach(t=>t.stop());throw new Error('The browser could not initialize the requested video codec. Choose another format.')}
  const chunks=[];let rejectResult;
  const result=new Promise((resolve,reject)=>{
   rejectResult=reject;
@@ -166,20 +223,20 @@ function makeRecorder(canvas,fps,mime){
  const stop=()=>{if(recorder.state!=='inactive')recorder.stop()};
  return {recorder,track,result,stop,cleanup(){stop();stream.getTracks().forEach(t=>t.stop());if(recorder.state==='inactive'&&!chunks.length)rejectResult(new Error('Encoding ended before it produced a file.'))}};
 }
-async function exportRecorded(source,settings,times,size,{signal,onProgress}){
- const fps=effectiveVideoFps(settings),mime=supportedMime(settings.format||'auto');
- if(!mime)throw new Error('That video format is not supported in this browser. Try Auto, WebM or GIF.');
+async function exportRecorded(source,settings,{times,fps,bitrate,width,height},{signal,onProgress}){
+ const size={width,height},mimes=supportedMimes(settings.format||'auto',size);
+ if(!mimes.length)throw new Error('That video format is not supported in this browser. Try Auto, WebM or GIF.');
  const canvas=makeCanvas(size.width,size.height);
  const unique=[...new Set(times.slice().sort((a,b)=>a-b))];const frames=new Map();let totalBytes=0;
  for(let i=0;i<unique.length;i++){
   checkAbort(signal);const t=unique[i];
   await drawVideo(canvas,source,settings,t,signal);
   const b=await toJpeg(canvas,signal);totalBytes+=b.size;
-  if(totalBytes>140*1024*1024)throw new Error('Export frame cache reached its memory limit. Try 480p, fewer repeats or a shorter trim.');
+  if(totalBytes>140*1024*1024)throw new Error('Export frame cache reached its memory limit. Try Small quality or a shorter trim.');
   frames.set(t,b);onProgress?.(.55*(i+1)/unique.length);
  }
  // Decode before scheduling each frame; seeking never holds up the real-time recorder.
- const recorder=makeRecorder(canvas,fps,mime),ctx=canvas.getContext('2d');
+ const recorder=makeRecorder(canvas,fps,mimes,bitrate),ctx=canvas.getContext('2d');
  let next=null,current=null;
  try{
   current=await bitmap(frames.get(times[0]));checkAbort(signal);
@@ -214,7 +271,6 @@ function askWorker(worker,message,transfer,signal){
 }
 async function exportGif(source,settings,times,size,{signal,onProgress}){
  if(typeof Worker==='undefined')throw new Error('This browser does not support local GIF encoding.');
- if(size.width*size.height*times.length>160000000)throw new Error('This GIF is too large. Choose 480p, a shorter clip or fewer repeats.');
  const canvas=makeCanvas(size.width,size.height),ctx=canvas.getContext('2d',{willReadFrequently:true});
  const worker=new Worker(new URL('./gif-worker.mjs',import.meta.url),{type:'module'});
  try{
@@ -235,12 +291,10 @@ async function exportGif(source,settings,times,size,{signal,onProgress}){
 export async function exportVideo(source,settings={},options={}){
  if(!source?.video)throw new Error('Open a video before exporting.');
  const {signal,onProgress}=options;checkAbort(signal);
- const times=loopTimes(settings,source.duration),fps=effectiveVideoFps(settings);
- if(!times.length)throw new Error('Adjust the trim so the end is after the start.');
- if(times.length>1200||times.length/fps>45)throw new Error('Export loops are limited to 45 seconds. Shorten the trim or reduce repeats.');
- let size=videoSize(source,settings);
+ const plan=exportPlan(source,settings);
+ if(plan.problem)throw new Error(plan.problem);
  onProgress?.(0);
- return settings.format==='gif'?exportGif(source,settings,times,size,{signal,onProgress}):exportRecorded(source,settings,times,size,{signal,onProgress});
+ return settings.format==='gif'?exportGif(source,settings,plan.times,{width:plan.width,height:plan.height},{signal,onProgress}):exportRecorded(source,settings,plan,{signal,onProgress});
 }
 function sampleScene(canvas,t){
  const W=canvas.width,H=canvas.height,ctx=canvas.getContext('2d'),u=t/2.4,angle=u*Math.PI*2;
@@ -255,10 +309,10 @@ function sampleScene(canvas,t){
  const sun=ctx.createRadialGradient(x-12,y-12,5,x,y,40);sun.addColorStop(0,'#fff5d8');sun.addColorStop(.7,'#ffdc9a');sun.addColorStop(1,'#f1a868');ctx.fillStyle=sun;ctx.beginPath();ctx.arc(x,y,37,0,Math.PI*2);ctx.fill();
 }
 export async function sampleVideo(){
- const canvas=makeCanvas(640,360),fps=24,mime=supportedMime('auto');
- if(!mime)throw new Error('This browser cannot create the sample video. Open a local MP4 instead.');
+ const canvas=makeCanvas(640,360),fps=24,mimes=supportedMimes('auto');
+ if(!mimes.length)throw new Error('This browser cannot create the sample video. Open a local MP4 instead.');
  sampleScene(canvas,0);
- const recorder=makeRecorder(canvas,fps,mime);
+ const recorder=makeRecorder(canvas,fps,mimes,850000);
  try{
   recorder.recorder.start(500);const begin=performance.now();
   for(let i=0;i<Math.round(2.4*fps);i++){
