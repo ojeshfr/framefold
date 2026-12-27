@@ -65,9 +65,11 @@ svg{display:block;width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentC
 
 .stage{position:relative;isolation:isolate;display:grid;place-items:center;min-width:0;height:clamp(220px,52svh,580px);border-radius:var(--radius);background:var(--stage);overflow:hidden}
 .stage[data-dragging=true]{outline:2px dashed var(--focus);outline-offset:-6px;background:var(--drag)}
-.stage-label{position:absolute;left:12px;top:12px;z-index:1;background:var(--tag);color:var(--muted);border-radius:6px;padding:4px 8px;font:11px var(--mono)}
-.stage-label-right{left:auto;right:12px}
-.canvas-wrap{position:absolute;inset:16px;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center}
+.stage-label{position:absolute;top:20px;z-index:1;background:var(--tag);color:var(--muted);border-radius:6px;padding:4px 8px;font:11px var(--mono)}
+.stage-label-right{right:12px}
+.segmented.view-switch{position:absolute;left:8px;top:8px;z-index:2;width:auto;grid-template-columns:repeat(2,auto);background:var(--tag)}
+.segmented.view-switch button{padding-inline:12px}
+.canvas-wrap{position:absolute;inset:62px 16px 16px;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center}
 #preview{display:block;flex:0 0 auto;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
 .canvas-wrap[data-transparent=true] canvas{background:repeating-conic-gradient(var(--check-a) 0% 25%,var(--check-b) 0% 50%) 0 0/14px 14px}
 
@@ -204,7 +206,7 @@ details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
  .app[data-empty=true] .facts{grid-template-columns:1fr;gap:14px;padding-top:20px}
  .empty-actions{width:100%;flex-direction:column;align-items:stretch}
  .stage{height:clamp(220px,46svh,460px)}
- .canvas-wrap{inset:10px}
+ .canvas-wrap{inset:62px 10px 10px}
  .transport{display:block;padding:6px 8px}
  /* Wraps on narrow phones; overflow here zooms out the whole mobile page. */
  .timeline-head{justify-content:space-between;flex-wrap:wrap;row-gap:0}
@@ -231,6 +233,12 @@ details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
  .workspace{padding-inline:10px}
  .segmented button{font-size:12px}
  .quality-meta{font-size:11px}
+}
+/* The preview stays in view while the controls below it scroll. Short landscape screens are left alone. */
+@media(min-height:561px){
+ html:has(.app[data-empty=false]){scroll-padding-top:calc(80px + clamp(240px,46svh,520px))}
+ .app[data-empty=false] .editor{display:contents}
+ .app[data-empty=false] .stage{position:sticky;top:72px;z-index:5;height:clamp(240px,46svh,520px);box-shadow:0 0 0 8px var(--bg)}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important}}
 

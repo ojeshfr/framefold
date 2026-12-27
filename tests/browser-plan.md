@@ -2,6 +2,26 @@
 
 Verified on 2026-12-27: 26 Node tests and 119 browser checks passed, including a 320px mobile viewport and actual video export sizes. Physical iOS testing remains unverified.
 
+## Live preview (not yet run)
+
+Serve the baseline from commit `4ff1e95` on 8001 and the checkout on 8002. Use the built-in samples and
+synthetic files only. Capture each pair at 320x640, 390x844 and 1440x900, in both themes.
+
+| Shot | Steps | Before | After |
+| --- | --- | --- | --- |
+| Video drag | Set Fit to Stretch, drag Stretch amount without releasing | preview frozen | preview follows the drag |
+| Video scrub | Drag the playhead without releasing | frame frozen | frame follows |
+| Mobile photo | Open Adjust, scroll to Vignette, set 80 | preview off screen | preview pinned above the control |
+| Trim out | Drag the right handle from the first frame | first frame | frame at the new end |
+| Play, edit | Play, then change Direction and Speed | playback stops | playback continues with the edit |
+| Compare | Rotate a video, choose Original, then Edited | no video comparison | framing toggles |
+| Blur fidelity | Open a 4000 px synthetic photo, Blur 12, export | preview far softer than file | preview matches file |
+
+Also check: Pause then Play resumes in place; a tap on Pause always registers; switching Video and Photo
+never flashes the other picture and keeps both sessions; replacing a video mid-playback shows the new one
+promptly; keyboard focus is never hidden behind the pinned preview; no horizontal overflow or console errors.
+Compare one Ping-pong export, with a pause and Snap easing, against the live loop.
+
 ## Offline first
 
     node --check app.mjs

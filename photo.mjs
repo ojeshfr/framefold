@@ -139,6 +139,11 @@ function fallbackBlur(ctx,w,h,amount) {
   ctx.putImageData(img,0,0);
 }
 
+// Blur is measured in output pixels, so a downscaled preview needs proportionally less of it.
+export function previewPhotoSettings(settings,previewWidth,outputWidth) {
+  return {...settings,blur:number(settings.blur,0)*previewWidth/outputWidth};
+}
+
 export function drawPhoto(canvas,image,settings={}) {
   if (!canvas?.getContext) throw new Error('Photo preview canvas is unavailable.');
   if (!canvas.width || !canvas.height) {

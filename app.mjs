@@ -1,5 +1,6 @@
-import {drawPhoto, exportPhoto, photoSize, samplePhoto} from './photo.mjs?v=6';
-import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS} from './video.mjs?v=7';
+import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=7';
+import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex} from './video.mjs?v=8';
+import {createPreview} from './preview.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -61,7 +62,6 @@ let busy = false, exporting = false, compare = false;
 let controller = null, playing = false, playbackId = 0, frameRequest = 0;
 let exportUrl = null;
 const timelineCache = new Map();
-let renderRevision = 0, renderRunning = false, renderPending = false;
 let dragDepth = 0;
 let preset = 'Original';
 const current = () => sessions[mode];
@@ -99,7 +99,7 @@ function syncDisabled() {
   $('pick').disabled=busy||exporting;$('sample').disabled=busy||exporting;
   $('export').disabled=!ready()||busy||exporting;
   $('reset').disabled=!ready()||busy||exporting;
-  $('compare').disabled=!ready()||busy||exporting;
+  $('compare').querySelectorAll('button').forEach(el=>el.disabled=!ready()||busy||exporting);
   const timelineReady=mode==='video'&&ready()&&!busy&&!exporting;
   ['play','rewind','scrub','trim-start','trim-end','trim-handle-start','trim-handle-end'].forEach(id=>$(id).disabled=!timelineReady);
   inspector.querySelectorAll('button,input,select').forEach(el=>{
@@ -221,6 +221,7 @@ function syncInspector() {
   const fps60=$('ctl-fps')?.querySelector('option[value="60"]');if(fps60)fps60.disabled=settings.format==='gif';
   syncExportSheet();
 }
+const originalSettings=()=>mode==='video'?{...defaults.video(),tier:'original'}:defaults.photo();
 function sizeFor(session,settings) {return mode==='video'?videoSize(session.source,settings):photoSize(session.source,settings);}
 function syncMeta() {
   const s=current(), has=ready(),isVideo=mode==='video';
@@ -232,15 +233,16 @@ function syncMeta() {
   $('doc-meta').textContent=has?(isVideo?s.source.width+' × '+s.source.height+' px  /  '+s.source.duration.toFixed(2)+' s':s.source.naturalWidth+' × '+s.source.naturalHeight+' px'):(isVideo?'Start with a clip, then make it yours.':'Reframe an image and develop your own look.');
   $('empty').hidden=has;
   $('canvas-wrap').hidden=!has;
-  $('output-tag').hidden=!has||!compare;
-  $('output-tag').textContent=compare?'Original':'Edited preview';
   $('preview-info').hidden=!has;
-  $('compare').hidden=isVideo;
-  $('compare').setAttribute('aria-pressed',String(compare));
-  $('compare').innerHTML=icon('compare')+(compare?'Show edits':'See original');
+  $('compare').hidden=!has;
+  $('compare').querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String((el.dataset.view==='original')===compare)));
   $('transport').hidden=!isVideo||!has;
   if(has){
-    try{const dim=sizeFor(s,compare?defaults.photo():s.settings); $('preview-info').textContent=dim.width+' × '+dim.height+' px';}catch{}
+    try{
+      const dim=sizeFor(s,compare?originalSettings():s.settings);
+      // A video comparison restores the framing only; trim and motion still play.
+      $('preview-info').textContent=(compare&&isVideo?'Original framing · ':'')+dim.width+' × '+dim.height+' px';
+    }catch{}
   }
   if(isVideo)syncTimeline();
   syncDisabled();
@@ -269,13 +271,15 @@ function syncTimeline() {
   let label='Loop preview';
   if(has){try{const frames=cachedTimes(sessions.video);label=(frames.length/settings.fps).toFixed(2)+' s output';}catch{label='Shorten trim to preview';}}
   $('loop-duration').textContent=label;
-  $('play').innerHTML=icon(playing?'pause':'play');
+  // Replacing the icon on every frame can swallow a tap on Pause.
+  const playIcon=playing?'pause':'play';
+  if($('play').dataset.icon!==playIcon){$('play').dataset.icon=playIcon;$('play').innerHTML=icon(playIcon);}
   $('play').setAttribute('aria-label',playing?'Pause preview':'Play preview');
 }
 function updateMode(next) {
   if(!['video','photo'].includes(next)||busy||exporting)return;
   stopPlayback();
-  mode=next;compare=false;renderRevision++;
+  mode=next;compare=false;clearPreview();
   try{history.replaceState(null,'','#'+mode)}catch{}
   document.querySelectorAll('.mode').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.mode===mode)));
   const isVideo=mode==='video';
@@ -294,61 +298,62 @@ function stopPlayback() {
   frameRequest=0;
   syncTimeline();
 }
-async function beginPlayback() {
+function beginPlayback() {
   if(mode!=='video'||!ready()||busy||exporting)return;
   if(playing){stopPlayback();return;}
   const s=sessions.video;
-  let sequence;
-  try{sequence=cachedTimes(s,1);if(!sequence.length)throw new Error('Choose a trim range first.');}
+  try{if(!cachedTimes(s,1).length)throw new Error('Choose a trim range first.');}
   catch(err){status(err.message,true);return;}
   playing=true;const id=++playbackId;syncTimeline();
-  let anchor=performance.now();
-  let last=-1;
+  let sequence=null,position=0,previous=0,last=-1;
+  // The loop is re-read every frame, so speed, direction and easing edits apply while playing.
   const tick=now=>{
     if(!playing||id!==playbackId||mode!=='video'||s!==current())return;
-    const i=Math.floor((now-anchor)*s.settings.fps/1000)%sequence.length;
-    if(i!==last&&!renderRunning){s.time=sequence[i];last=i;syncTimeline();requestRender();}
+    let next;
+    try{next=cachedTimes(s,1);}catch(err){stopPlayback();status(err.message,true);return;}
+    if(next!==sequence){
+      position=previewFrameIndex(next,s.time,sequence?(position%sequence.length)/sequence.length:s.phase);
+      sequence=next;last=-1;
+    }else position+=Math.max(0,now-previous)*effectiveVideoFps(s.settings)/1000;
+    previous=now;
+    const i=Math.floor(position)%sequence.length;
+    if(i!==last&&!preview.busy()){s.time=sequence[i];s.phase=i/sequence.length;last=i;syncTimeline();requestRender();}
     frameRequest=requestAnimationFrame(tick);
   };
   frameRequest=requestAnimationFrame(tick);
 }
-function requestRender() {
-  renderPending=true;
-  renderRevision++;
-  if(!renderRunning)void renderLoop();
-}
-async function renderLoop(){
-  if(renderRunning)return;
-  renderRunning=true;
-  try{
-    while(renderPending){
-      renderPending=false;
-      const rev=renderRevision, selectedMode=mode, s=current();
-      if(!s.source||exporting)continue;
-      let settings={...s.settings};
-      if(selectedMode==='photo'&&compare)settings=defaults.photo();
-      if(selectedMode==='photo'&&!compare&&settings.format==='jpeg'&&settings.background==='transparent')settings.background='#ffffff';
-      $('canvas-wrap').dataset.transparent=String(selectedMode==='photo'&&settings.background==='transparent');
-      // The video preview stays sharp whatever export quality is selected.
-      const output=selectedMode==='video'?videoSize(s.source,{...settings,tier:'custom',resolution:'source'}):photoSize(s.source,settings);
-      const maxSide=selectedMode==='photo'?1000:840;
-      const scale=Math.min(1,maxSide/Math.max(output.width,output.height));
-      const w=Math.max(1,Math.round(output.width*scale)),h=Math.max(1,Math.round(output.height*scale));
-      // Render into an independent surface so a slow video seek cannot overwrite a newly selected photo.
-      const scratch=document.createElement('canvas');scratch.width=w;scratch.height=h;
-      try{
-        if(selectedMode==='video')await drawVideo(scratch,s.source,settings,s.time);
-        else drawPhoto(scratch,s.source,settings);
-        if(mode===selectedMode&&s===current()&&rev===renderRevision&&!exporting){
-          if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;fitPreview();}
-          const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);ctx.drawImage(scratch,0,0);
-        }
-      }catch(err){if(mode===selectedMode&&s===current()&&rev===renderRevision){stopPlayback();status(err.message||'Preview failed. Try a smaller file.',true);}}
-      finally{scratch.width=1;scratch.height=1;}
-      if(renderPending)await new Promise(requestAnimationFrame);
-    }
-  }finally{renderRunning=false;if(renderPending)void renderLoop();}
-}
+// Draws into an independent surface so a slow video seek cannot overwrite a newly selected photo.
+const preview=createPreview({
+  snapshot(){
+    const s=current();
+    if(!s.source||exporting)return null;
+    const selectedMode=mode,settings=compare?defaults[selectedMode]():{...s.settings};
+    if(selectedMode==='photo'&&settings.format==='jpeg'&&settings.background==='transparent')settings.background='#ffffff';
+    return {mode:selectedMode,source:s.source,settings,time:s.time};
+  },
+  async draw({mode:selectedMode,source,settings,time}){
+    // The video preview stays sharp whatever export quality is selected.
+    const output=selectedMode==='video'?videoSize(source,{...settings,tier:'custom',resolution:'source'}):photoSize(source,settings);
+    const maxSide=selectedMode==='photo'?1000:840;
+    const scale=Math.min(1,maxSide/Math.max(output.width,output.height));
+    const scratch=document.createElement('canvas');
+    scratch.width=Math.max(1,Math.round(output.width*scale));scratch.height=Math.max(1,Math.round(output.height*scale));
+    if(selectedMode==='video')await drawVideo(scratch,source,settings,time);
+    else drawPhoto(scratch,source,previewPhotoSettings(settings,scratch.width,output.width));
+    return scratch;
+  },
+  publish({mode:selectedMode,settings},scratch){
+    canvasWrap.dataset.transparent=String(selectedMode==='photo'&&settings.background==='transparent');
+    const w=scratch.width,h=scratch.height;
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;fitPreview();}
+    const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);ctx.drawImage(scratch,0,0);
+  },
+  fail(job,err){stopPlayback();status(err.message||'Preview failed. Try a smaller file.',true);},
+  release(scratch){scratch.width=1;scratch.height=1;}
+});
+function requestRender(){preview.request();}
+// Never leave the previous file or workspace on screen while the next one is still decoding.
+function clearPreview(){preview.invalidate();canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
 
 async function decodePhoto(file) {
   if(!file.size)throw new Error('Choose a non-empty image.');
@@ -384,12 +389,14 @@ async function openMedia(file=null){
   busy=true;
   let source;
   try{
-    stopPlayback();compare=false;renderRevision++;
+    stopPlayback();compare=false;preview.invalidate();
     $('loading').hidden=false;$('loading-text').textContent=file?'Opening media.':selectedMode==='video'?'Making a sample clip.':'Making a sample image.';
     status(file?'Decoding your file.':'Generating an original sample.');syncDisabled();
     source=await boundedOpen(()=>selectedMode==='video'?(file?loadVideo(file):sampleVideo()):(file?decodePhoto(file):samplePhoto()),
       selectedMode==='video'?75000:30000,'Opening this '+selectedMode+' took too long. Try again or choose a different file.');
-    s.source?.dispose?.();
+    // An in-flight seek on the old video never settles once it is disposed.
+    const old=s.source;void preview.idle().then(()=>old?.dispose?.());
+    clearPreview();s.phase=0;
     s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');
     s.settings=freshSettings(selectedMode,source);
     if(selectedMode==='video')s.time=0;else preset='Original';
@@ -399,7 +406,6 @@ async function openMedia(file=null){
 }
 function setSetting(key,value){
   const settings=activeSettings();
-  if(mode==='video'&&playing)stopPlayback();
   if(['fps','repeats','speed','pause','rotation','stretch','brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette','quality','bitrate'].includes(key))value=Number(value);
   if(mode==='video'){
     // Editing resolution or bitrate by hand leaves the preset, starting from what it was using.
@@ -411,11 +417,12 @@ function setSetting(key,value){
   settings[key]=value;
   if(mode==='video'&&settings.format==='gif'&&settings.fps>30)settings.fps=30;
   if(mode==='photo'&&['brightness','contrast','saturation','warmth','sepia','blur','exposure','vignette'].includes(key))preset='';
-  if(compare)compare=false;
+  const wasComparing=compare;
+  if(compare){compare=false;preview.invalidate();}
   syncInspector();syncMeta();
   // Export-only settings leave the preview pixels alone.
   const exportOnly=mode==='video'?['format','repeats','tier','resolution','bitrate']:['quality'];
-  if(!exportOnly.includes(key))requestRender();
+  if(wasComparing||!exportOnly.includes(key))requestRender();
 }
 function choosePreset(name) {
   const looks={
@@ -427,14 +434,19 @@ function choosePreset(name) {
   const settings=activeSettings();
   if(!Object.hasOwn(looks,name))return;
   Object.assign(settings,looks[name]);
-  preset=name;compare=false;syncInspector();syncMeta();requestRender();
+  preset=name;compare=false;preview.invalidate();syncInspector();syncMeta();requestRender();
 }
 function seekTo(v){
   if(!sessions.video.source||mode!=='video')return;
   stopPlayback();sessions.video.time=clamp(Number(v)||0,0,sessions.video.source.duration);syncTimeline();requestRender();
 }
-function trimChange(key,raw){
+// live: applied while typing, so it skips unfinished values and leaves the field alone.
+function trimChange(key,raw,live=false){
   if(!sessions.video.source)return;
+  if(live){
+    const {settings,source}=sessions.video,value=Number(raw);
+    if(raw===''||value<0||value>source.duration||(key==='start'?value>=settings.end:value<=settings.start))return;
+  }
   stopPlayback();
   const s=sessions.video, duration=s.source.duration,epsilon=Math.min(.01,duration/2);
   const parsed=Number(raw);
@@ -442,14 +454,15 @@ function trimChange(key,raw){
     if(key==='start')s.settings.start=clamp(parsed,0,s.settings.end-epsilon);
     else s.settings.end=clamp(parsed,s.settings.start+epsilon,duration);
   }
-  $('trim-start').value=s.settings.start.toFixed(2);$('trim-end').value=s.settings.end.toFixed(2);
-  s.time=clamp(s.time,s.settings.start,s.settings.end);
+  if(!live){$('trim-start').value=s.settings.start.toFixed(2);$('trim-end').value=s.settings.end.toFixed(2);}
+  // Show the frame at the edge being moved.
+  s.time=s.settings[key];
   syncTimeline();requestRender();
 }
 function resetEdits(){
   if(!ready()||busy||exporting)return;
-  stopPlayback();compare=false;
-  const s=current();s.settings=freshSettings(mode,s.source);if(mode==='video')s.time=0;else preset='Original';
+  stopPlayback();compare=false;preview.invalidate();
+  const s=current();s.settings=freshSettings(mode,s.source);if(mode==='video'){s.time=0;s.phase=0;}else preset='Original';
   buildInspector();syncMeta();status('Edits reset. Original media is unchanged.');requestRender();
 }
 function clearExport(){
@@ -478,7 +491,7 @@ function showProgress(value){
 }
 async function doExport() {
   if(!ready()||busy||exporting||$('start-export').disabled)return;
-  stopPlayback();exporting=true;renderRevision++;renderPending=false;
+  stopPlayback();exporting=true;preview.invalidate();
   clearExport();controller=new AbortController();
   const selectedMode=mode,s=current(),settings={...s.settings};
   $('export-title').textContent='Preparing export';$('export-description').textContent=selectedMode==='video'?'Encoding frames on your device. Keep this tab open.':'Rendering your photograph locally.';
@@ -490,7 +503,7 @@ async function doExport() {
   syncDisabled();status('Export in progress…');
   try{
     // An in-flight preview seek uses the same video queue. Let it complete before export.
-    while(renderRunning)await new Promise(resolve=>setTimeout(resolve,20));
+    await preview.idle();
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
     const result=selectedMode==='video'?await exportVideo(s.source,settings,{signal:controller.signal,onProgress:showProgress}):await exportPhoto(s.source,settings);
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
@@ -542,11 +555,14 @@ $('stage').addEventListener('dragleave',()=>{dragDepth=Math.max(0,dragDepth-1);i
 $('stage').addEventListener('drop',e=>{e.preventDefault();dragDepth=0;delete $('stage').dataset.dragging;const file=e.dataTransfer?.files?.[0];if(file)void openMedia(file);});
 window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
 window.addEventListener('drop',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
-$('play').addEventListener('click',()=>void beginPlayback());
+$('play').addEventListener('click',beginPlayback);
 $('rewind').addEventListener('click',()=>seekTo(sessions.video.settings.start));
 $('scrub').addEventListener('input',()=>seekTo($('scrub').value));
-$('trim-start').addEventListener('change',()=>trimChange('start',$('trim-start').value));
-$('trim-end').addEventListener('change',()=>trimChange('end',$('trim-end').value));
+for(const key of ['start','end']){
+  const field=$('trim-'+key);
+  field.addEventListener('input',()=>trimChange(key,field.value,true));
+  field.addEventListener('change',()=>trimChange(key,field.value));
+}
 for(const key of ['start','end']){
   const handle=$('trim-handle-'+key);
   const applyPointer=e=>{const s=sessions.video;if(!s.source)return;const rect=$('scrub').getBoundingClientRect();trimChange(key,clamp((e.clientX-rect.left)/rect.width,0,1)*s.source.duration);};
@@ -555,7 +571,10 @@ for(const key of ['start','end']){
   handle.addEventListener('pointerup',e=>{if(handle.hasPointerCapture(e.pointerId)){applyPointer(e);handle.releasePointerCapture(e.pointerId);}});
   handle.addEventListener('keydown',e=>{if(!sessions.video.source)return;const s=sessions.video;let value=s.settings[key],delta=e.shiftKey?.01:.1;if(e.key==='ArrowLeft'||e.key==='ArrowDown')value-=delta;else if(e.key==='ArrowRight'||e.key==='ArrowUp')value+=delta;else if(e.key==='Home')value=key==='start'?0:s.settings.start+.01;else if(e.key==='End')value=key==='start'?s.settings.end-.01:s.source.duration;else return;e.preventDefault();trimChange(key,value);});
 }
-$('compare').addEventListener('click',()=>{compare=!compare;syncMeta();requestRender();});
+$('compare').addEventListener('click',event=>{
+  const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
+  compare=el.dataset.view==='original';preview.invalidate();syncMeta();requestRender();
+});
 $('reset').addEventListener('click',resetEdits);$('export').addEventListener('click',openExport);
 $('start-export').addEventListener('click',()=>void doExport());
 $('cancel-export').addEventListener('click',cancelExport);
@@ -570,7 +589,7 @@ exportDialog.addEventListener('close',()=>{if(exportDialog.open)return;cancelExp
 exportDialog.addEventListener('cancel',e=>{if(exporting){e.preventDefault();cancelExport();}});
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,summary,[contenteditable]')||exportDialog.open||exporting||busy||mode!=='video'||!ready())return;
-  if(e.code==='Space'){e.preventDefault();void beginPlayback();}
+  if(e.code==='Space'){e.preventDefault();beginPlayback();}
   else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();seekTo(sessions.video.time+(e.code==='ArrowLeft'?-1:1)/sessions.video.settings.fps);}
 });
 window.addEventListener('pagehide',e=>{if(e.persisted)return;clearExport();sessions.video.source?.dispose?.();});

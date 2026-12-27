@@ -18,7 +18,7 @@
 <meta name="description" content="Framefold is a local-first studio for shaping video loops and photographs, right in your browser.">
 <title>Framefold | Video &amp; photo studio</title>
 <link rel="icon" type="image/svg+xml" href="./logo.svg">
-<link rel="stylesheet" href="./styles.css?v=7">
+<link rel="stylesheet" href="./styles.css?v=8">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -35,7 +35,6 @@
 <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7"/></symbol>
 <symbol id="i-flip" viewBox="0 0 24 24"><path d="M12 3v18M8 6v12H3zm8 0v12h5z"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4.5-3.5 7.7-8 9-4.5-1.3-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
-<symbol id="i-compare" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14m-6-4 3-3"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
 </svg>
@@ -51,11 +50,11 @@
 <section class="editor" aria-label="Media preview">
 <div class="doc-head" hidden>
 <div class="doc-title"><h1 id="doc-name" tabindex="-1">Untitled video</h1><p id="doc-meta">Start with a clip, then make it yours.</p></div>
-<div class="doc-actions"><button id="compare" class="button ghost" type="button" hidden disabled aria-pressed="false"><svg aria-hidden="true"><use href="#i-compare"/></svg>Original</button><button id="reset" class="button ghost" type="button" disabled><svg aria-hidden="true"><use href="#i-rotate"/></svg>Reset<span class="desktop-label"> edits</span></button></div>
+<div class="doc-actions"><button id="reset" class="button ghost" type="button" disabled><svg aria-hidden="true"><use href="#i-rotate"/></svg>Reset<span class="desktop-label"> edits</span></button></div>
 </div>
 <div class="stage" id="stage">
 
-<div id="output-tag" class="stage-label" hidden>Preview</div><div id="preview-info" class="stage-label stage-label-right" hidden></div>
+<div id="compare" class="segmented view-switch" role="group" aria-label="Preview version" hidden><button type="button" data-view="edited" aria-pressed="true" disabled>Edited</button><button type="button" data-view="original" aria-pressed="false" disabled>Original</button></div><div id="preview-info" class="stage-label stage-label-right" hidden></div>
 <div id="empty" class="empty">
 <svg class="welcome-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-mark"/></svg>
 <h1 id="empty-title">Make a video loop.</h1><p id="empty-text">Open a clip to trim it and play it back and forth.</p>
@@ -91,5 +90,5 @@
 <div id="export-status" hidden><p id="export-description" aria-live="polite">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><a id="save-file" class="button primary" hidden>Save file</a><button id="cancel-export" type="button" class="button secondary">Cancel</button><button id="back-export" type="button" class="button secondary" hidden>Change settings</button><button id="done-export" type="button" class="button ghost" hidden>Done</button></div>
 </dialog>
 <noscript><div class="noscript">Framefold needs JavaScript to edit media on your device.</div></noscript>
-<script type="module" src="./app.mjs?v=7"></script>
+<script type="module" src="./app.mjs?v=8"></script>
 </body></html>

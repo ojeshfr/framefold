@@ -65,6 +65,16 @@ export function loopTimes(settings={},duration){
  const once=mode==='bounce'?cycles(forward,reverse):mode==='back'?cycles(reverse,forward):mode==='reverse'?reverse:forward;
  return Array.from({length:repeats},()=>once).flat();
 }
+// Where live playback continues after a pause or an edit: the frame nearest the shown time.
+// phase (0 to 1) picks between equal frames, such as the two legs of a ping-pong.
+export function previewFrameIndex(times,time,phase=0){
+ let best=0,bestGap=Infinity,bestDistance=Infinity;
+ times.forEach((t,i)=>{
+  const gap=Math.abs(t-time),distance=Math.abs(i/times.length-phase);
+  if(gap<bestGap-1e-6||(gap<bestGap+1e-6&&distance<bestDistance)){best=i;bestGap=gap;bestDistance=distance;}
+ });
+ return best;
+}
 function waitEvent(target,events,{signal,timeout=15000,action}={}){
  return new Promise((resolve,reject)=>{
   let timer,finished=false;
