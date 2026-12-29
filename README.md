@@ -25,3 +25,5 @@ The editor checks available browser encoders at runtime; not every browser can p
 ## Acknowledgement
 
 Workflow inspiration: [Flipstudio](https://github.com/ansh1ndia/flipreel) by ansh1ndia. Framefold is an independently written implementation with its own interface, assets, logo, photo pipeline and motion encoder; no upstream code or media was copied.
+
+- Photo import keeps the 100 MiB limit on mobile, iPadOS and unrecognized devices, and for non-PNG formats. On recognized desktop devices only, verified static PNG files may be opened up to 200 MiB (maximum 26 megapixels, 8192 pixels on each side, bounded metadata scan). Animated PNG, unsupported or compressed metadata, malformed containers, or unusually slow preflight require a smaller file. Existing photo output dimensions and memory guards are unchanged. These are device-dependent import safeguards, not universal performance guarantees.

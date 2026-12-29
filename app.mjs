@@ -1,6 +1,7 @@
 import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=7';
 import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=9';
 import {createPreview} from './preview.mjs?v=1';
+import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -288,7 +289,7 @@ function updateMode(next) {
   $('empty-title').textContent=isVideo?'Make a video loop.':'Edit a photo.';
   $('empty-text').textContent=isVideo?'Open a clip to trim it and play it back and forth.':'Open a photo to crop it and adjust the colors.';
   exportOptions.innerHTML='';
-  $('filehint').textContent=isVideo?videoImportHint():'JPEG, PNG or WebP up to 100 MB';
+  $('filehint').textContent=isVideo?videoImportHint():photoImportHint();
   $('advanced').open=false;buildInspector();syncMeta();status('');
   requestRender();
 }
@@ -356,14 +357,14 @@ function requestRender(){preview.request();}
 function clearPreview(){preview.invalidate();canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);}
 
 async function decodePhoto(file) {
-  if(!file.size)throw new Error('Choose a non-empty image.');
-  if(file.size>100*1024*1024)throw new Error('Choose an image smaller than 100 MB.');
+  const verified=await preflightLargePhoto(file);
   const url=URL.createObjectURL(file);
   const image=new Image();
   try{
     await new Promise((resolve,reject)=>{
       image.onload=resolve;image.onerror=()=>reject(new Error('This image could not be decoded. Try JPEG, PNG or WebP.'));image.src=url;
     });
+    if(verified&&(image.naturalWidth!==verified.width||image.naturalHeight!==verified.height))throw new Error('The PNG dimensions changed during decoding. Try a smaller image.');
     return image;
   }finally{URL.revokeObjectURL(url);}
 }
