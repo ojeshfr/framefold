@@ -1,6 +1,6 @@
 // Extra-large image imports are intentionally limited to bounded static PNGs.
 // Ordinary images keep the existing 100 MiB import behavior and codec support.
-import {videoImportLimit} from './video.mjs?v=9';
+import {videoImportLimit} from './video.mjs?v=10';
 const MiB=1024*1024;
 export const NORMAL_PHOTO_LIMIT=100*MiB;
 const LARGE_PHOTO_LIMIT=200*MiB;

@@ -1,7 +1,7 @@
-import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=7';
-import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=9';
+import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=8';
+import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=10';
 import {createPreview} from './preview.mjs?v=1';
-import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=1';
+import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -51,8 +51,8 @@ function fitPreview(){
 if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(canvasWrap);}
 else window.addEventListener('resize',fitPreview);
 const defaults = {
-  video: () => ({start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
-  photo: () => ({aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
+  video: () => ({vhs:false,start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
+  photo: () => ({vhs:false,aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
 };
 const sessions = {
   video:{source:null,name:'Untitled video',settings:defaults.video(),time:0},
@@ -142,6 +142,7 @@ function buildInspector() {
   const aspect=select('Aspect ratio','aspect',ratios);
   const frame=section('Framing',frameControls());
   let essentials, advanced;
+  const vhs='<div class="control-group"><p class="label">Tape effect</p><div class="segmented" style="--count:1"><button id="vhs-toggle" type="button" aria-pressed="'+String(activeSettings().vhs===true)+'" title="Soft analog detail, color bleed and tape noise">VHS</button></div></div>';
   if(mode==='video'){
     const direction=select('Direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Reverse ping-pong']]);
     essentials=direction+aspect+range('Speed','speed',.5,3,.05);
@@ -155,7 +156,7 @@ function buildInspector() {
     const finish=range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
     advanced=frame+section('Light and color',light)+section('Effects',finish);
   }
-  $('inspector-controls').innerHTML=essentials;
+  $('inspector-controls').innerHTML=essentials+vhs;
   $('advanced-controls').innerHTML=advanced;
   $('advanced-hint').textContent=mode==='video'?'Trim, framing and motion':'Framing, light and effects';
   $('precise-trim').hidden=mode!=='video';
@@ -219,6 +220,7 @@ function syncInspector() {
   const quality=exportOptions.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
   if($('rotation-label'))$('rotation-label').textContent='Rotate '+settings.rotation+'°';
   if($('mirror'))$('mirror').setAttribute('aria-pressed',String(settings.mirror));
+  if($('vhs-toggle'))$('vhs-toggle').setAttribute('aria-pressed',String(settings.vhs===true));
   const fps60=$('ctl-fps')?.querySelector('option[value="60"]');if(fps60)fps60.disabled=settings.format==='gif';
   syncExportSheet();
 }
@@ -536,6 +538,7 @@ for(const root of controlRoots){
     if(el.dataset.preset){choosePreset(el.dataset.preset);return;}
     if(el.id==='rotate')setSetting('rotation',(activeSettings().rotation+90)%360);
     if(el.id==='mirror')setSetting('mirror',!activeSettings().mirror);
+    if(el.id==='vhs-toggle')setSetting('vhs',!activeSettings().vhs);
   });
   root.addEventListener('input',event=>{
     const el=event.target;
