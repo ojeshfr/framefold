@@ -1,5 +1,5 @@
 import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=7';
-import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex} from './video.mjs?v=8';
+import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=9';
 import {createPreview} from './preview.mjs?v=1';
 
 const $ = id => document.getElementById(id);
@@ -288,7 +288,7 @@ function updateMode(next) {
   $('empty-title').textContent=isVideo?'Make a video loop.':'Edit a photo.';
   $('empty-text').textContent=isVideo?'Open a clip to trim it and play it back and forth.':'Open a photo to crop it and adjust the colors.';
   exportOptions.innerHTML='';
-  $('filehint').textContent=isVideo?'MP4, MOV or WebM up to 250 MB':'JPEG, PNG or WebP up to 100 MB';
+  $('filehint').textContent=isVideo?videoImportHint():'JPEG, PNG or WebP up to 100 MB';
   $('advanced').open=false;buildInspector();syncMeta();status('');
   requestRender();
 }

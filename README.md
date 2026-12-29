@@ -12,7 +12,7 @@ Open a file, make the basic edits, and export. Advanced controls stay out of the
 - Photo: crop, contain or stretch to common social aspect ratios, rotate and mirror, adjust light and color, apply presets, and compare with the original.
 - Export: PNG, JPEG and WebP for photos; GIF and browser-supported MP4/WebM for video, with progress and cancellation.
 - Video quality: Original, High (up to 1080p), Balanced (up to 720p) and Small (up to 480p), or a custom resolution, bitrate and frame rate. Footage is never enlarged, and the long edge is limited to 1920 px, including for Original. Size estimates are approximate because browser encoders treat the bitrate as a target; GIF has no bitrate setting. On 1080p or smaller footage, Original and High share a frame size and differ only in target bitrate, so simple footage can save at the same size with either. Where video recording is unavailable, GIF is preselected at Small.
-- Local import and original generated demo media. No uploads, account, backend or external CDN. Media is decoded and rendered in your browser; the static website itself is served from GitHub Pages.
+- Local import and original generated demo media. No uploads, account, backend or external CDN. Video input size is limited to 500 MiB (mobile, iPadOS or unrecognized device) or 2 GiB (recognized desktop platform). The editor opens local Blob URLs with a metadata-first preload hint. This is an input limit, not a promise that every codec, long clip or device can decode a large video; motion export remains independently limited to short loops and bounded frame memory. Media is decoded and rendered in your browser; the static website itself is served from GitHub Pages.
 
 ## Run locally
 

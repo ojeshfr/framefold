@@ -7,6 +7,27 @@ const abortError=()=>new DOMException('Export canceled','AbortError');
 const checkAbort=signal=>{if(signal?.aborted) throw abortError()};
 // Encoders want even dimensions; rounding down keeps the output from exceeding the source.
 const even=v=>Math.max(2,Math.floor((v+1e-6)/2)*2);
+const portableImport=Object.freeze({bytes:500*1024*1024,label:'500 MB'});
+const desktopImport=Object.freeze({bytes:2*1024*1024*1024,label:'2 GB'});
+export function videoImportLimit(device=globalThis.navigator){
+ const ua=String(device?.userAgent??''),platform=String(device?.userAgentData?.platform??device?.platform??'');
+ const touch=Number(device?.maxTouchPoints??0);
+ // iPadOS can identify itself as a desktop Mac; its touchscreen distinguishes it.
+ if(device?.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod|Mobile|Windows Phone|BlackBerry|BB10|webOS/i.test(ua+' '+platform)||
+    (touch>0&&/Macintosh|MacIntel|macOS/i.test(ua+' '+platform)))return portableImport;
+ // An unrecognized browser gets the portable budget rather than assuming desktop memory.
+ return /Windows NT|Macintosh|X11|CrOS|Linux x86_64|Linux i[3-6]86/i.test(ua)||
+   /^(Windows|Win32|Win64|macOS|MacIntel|Linux|Linux x86_64|Chrome OS|CrOS)$/i.test(platform)
+   ?desktopImport:portableImport;
+}
+export function videoImportHint(device){
+ return 'MP4, MOV or WebM up to '+videoImportLimit(device).label;
+}
+export function checkVideoImportSize(size,device){
+ if(!Number.isSafeInteger(size)||size<=0)throw new Error('Choose a non-empty video file.');
+ const limit=videoImportLimit(device);
+ if(size>limit.bytes)throw new Error('Choose a video up to '+limit.label+' for local editing.');
+}
 export const QUALITY_PRESETS=Object.freeze({
  original:Object.freeze({label:'Original',note:'Source size, max 1920 px',resolution:'source',bitsPerPixel:.2}),
  high:Object.freeze({label:'High',note:'Up to 1080p',resolution:'1080',bitsPerPixel:.15}),
@@ -90,17 +111,27 @@ function waitEvent(target,events,{signal,timeout=15000,action}={}){
   try{action?.()}catch(err){finished=true;clean();reject(err)}
  });
 }
+async function waitForPicture(video,signal){
+ checkAbort(signal);
+ if(video.readyState>=2)return;
+ // Metadata-only browsers may need an explicit request for the first decodable frame.
+ // Ask for data only during that wait; then restore the metadata preload hint.
+ const preload=video.preload;
+ try{
+  await waitEvent(video,['loadeddata','canplay'],{signal,action:()=>{video.preload='auto'}});
+ }finally{video.preload=preload}
+}
 async function openBlob(file,{label='Video',expectedDuration}={}){
- if(!(file instanceof Blob)||file.size<=0)throw new Error('Choose a non-empty video file.');
- if(file.size>250*1024*1024)throw new Error('Choose a clip smaller than 250 MB for local editing.');
+ if(!(file instanceof Blob))throw new Error('Choose a non-empty video file.');
+ checkVideoImportSize(file.size);
  const url=URL.createObjectURL(file), video=document.createElement('video');
- video.preload='auto';video.playsInline=true;video.muted=true;video.loop=false;
+ video.preload='metadata';video.playsInline=true;video.muted=true;video.loop=false;
  let disposed=false;
  const dispose=()=>{if(disposed)return;disposed=true;video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url)};
  try{
   await waitEvent(video,['loadedmetadata'],{action:()=>{video.src=url;video.load()}});
   if(!Number.isFinite(video.duration)||video.duration<=0){
-   if(video.readyState<2) await waitEvent(video,['loadeddata','canplay']);
+   await waitForPicture(video);
    // Chrome recordings can be valid WebM without a finite metadata duration.
    if(!Number.isFinite(video.duration))await waitEvent(video,['durationchange','seeked'],{timeout:7000,action:()=>{video.currentTime=1e8}}).catch(()=>{});
   }
@@ -108,6 +139,11 @@ async function openBlob(file,{label='Video',expectedDuration}={}){
   if(!duration)throw new Error('The video has no finite duration. Try a different clip.');
   if(!video.videoWidth||!video.videoHeight)throw new Error('No valid picture track was found.');
   const source={video,url,duration,width:video.videoWidth,height:video.videoHeight,size:file.size,name:file.name||label,dispose};
+  // Some browsers report HAVE_ENOUGH_DATA after a metadata-only load but
+  // have not presented an initial drawable frame. Force a native seek into
+  // the clip and back to zero before exposing the source to the editor.
+  const probe=Math.min(.1,duration/2);
+  if(probe>.0005){await seek(source,probe);}
   await seek(source,0);
   return source;
  }catch(err){dispose();throw err}
@@ -124,7 +160,7 @@ async function seek(source,time,signal){
  if(v.seeking||Math.abs(v.currentTime-t)>.0005){
   await waitEvent(v,['seeked'],{signal,action:()=>v.currentTime=t});
  }
- if(v.readyState<2)await waitEvent(v,['loadeddata','canplay'],{signal});
+ await waitForPicture(v,signal);
  checkAbort(signal);
 }
 function paint(canvas,source,settings={}){
