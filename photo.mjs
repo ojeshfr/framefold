@@ -1,5 +1,5 @@
-import {applyVhs} from './vhs.mjs?v=1';
-const RATIOS = Object.freeze({'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2});
+import {applyVhs} from './vhs.mjs?v=2';
+const RATIOS = Object.freeze({'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2,'4:3':4/3});
 const MIME = Object.freeze({png:'image/png',jpeg:'image/jpeg',webp:'image/webp'});
 const MAX_AREA = 16 * 1024 * 1024;
 const MAX_EDGE = 8192;
@@ -185,7 +185,7 @@ export function drawPhoto(canvas,image,settings={}) {
     if(!hasFilter && c.blur>0)fallbackBlur(ctx,w,h,c.blur);
     pixelAdjust(ctx,w,h,c,hasFilter);
     applyGlitch(ctx,canvas,settings);
-    if(settings.vhs===true)applyVhs(canvas,0);
+    if(settings.vhs)applyVhs(canvas,0,settings.vhs);
   } finally {
     ctx.restore();
   }

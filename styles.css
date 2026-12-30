@@ -131,7 +131,7 @@ svg{display:block;width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentC
 .slider-wrap{display:flex;align-items:center;min-width:90px}
 .slider-wrap input{width:100%;margin:0;height:44px;accent-color:var(--accent);cursor:pointer}
 .segmented{width:100%;display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr))}
-.segmented button{min-height:40px;padding:6px 5px;font-size:13px;font-weight:550}
+.segmented button{min-height:40px;padding:6px 5px;font-size:13px;font-weight:550}.vhs-presets button{min-height:44px;line-height:1.2;overflow-wrap:normal}
 .segmented button:hover:not(:disabled):not([aria-pressed=true]){color:var(--ink);background:var(--hover)}
 
 summary{list-style:none;user-select:none}

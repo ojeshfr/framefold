@@ -1,8 +1,8 @@
-import {applyVhs} from './vhs.mjs?v=1';
+import {applyVhs} from './vhs.mjs?v=2';
 // Original Framefold motion renderer. No uploads or external encoders.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const num=(v,d)=>Number.isFinite(Number(v))?Number(v):d;
-const ratioFor={'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2};
+const ratioFor={'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2,'4:3':4/3};
 const seekQueues=new WeakMap();
 const abortError=()=>new DOMException('Export canceled','AbortError');
 const checkAbort=signal=>{if(signal?.aborted) throw abortError()};
@@ -191,7 +191,7 @@ export async function drawVideo(canvas,source,settings={},time,signal){
   if(Number.isFinite(time))await seek(source,time,signal);
   else if(source.video.readyState<2)await seek(source,source.video.currentTime||0,signal);
   paint(canvas,source,settings);
-  if(settings.vhs===true)applyVhs(canvas,Number.isFinite(time)?time:source.video.currentTime||0);
+  if(settings.vhs)applyVhs(canvas,Number.isFinite(time)?time:source.video.currentTime||0,settings.vhs);
  });
  seekQueues.set(source,operation);
  await operation;
