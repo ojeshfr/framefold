@@ -269,7 +269,8 @@ export function exportPlan(source,settings={}){
  const gif=settings.format==='gif',duration=times.length/fps,bitrate=gif?0:videoBitrate(size,fps,settings);
  if(!problem){
   if(!times.length)problem='Adjust the trim so the end is after the start.';
-  else if(times.length>1200||duration>45)problem='Export loops are limited to 45 seconds. Shorten the trim or reduce repeats.';
+  else if(duration>45)problem='Export loops are limited to 45 seconds. Shorten the trim or reduce repeats.';
+  else if(times.length>1200)problem='Export loops are limited to 1,200 frames. Shorten the trim, reduce repeats or lower the frame rate.';
   else if(gif&&size.width*size.height*times.length>160000000)problem='This GIF is too large. Choose Small quality, a shorter clip or fewer repeats.';
  }
  // GIF compression depends on the picture, so half a byte per pixel is only a rough guide.
