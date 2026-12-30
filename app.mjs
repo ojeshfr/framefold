@@ -509,7 +509,20 @@ async function doExport() {
   syncDisabled();status('Export in progress…');
   try{
     // An in-flight preview seek uses the same video queue. Let it complete before export.
-    await preview.idle();
+    const signal=controller.signal;
+    let onAbort;
+    try{
+      await Promise.race([
+        preview.idle(),
+        new Promise((_,reject)=>{
+          onAbort=()=>reject(new DOMException('Canceled','AbortError'));
+          signal.addEventListener('abort',onAbort,{once:true});
+          if(signal.aborted)onAbort();
+        })
+      ]);
+    }finally{
+      if(onAbort)signal.removeEventListener('abort',onAbort);
+    }
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
     const result=selectedMode==='video'?await exportVideo(s.source,settings,{signal:controller.signal,onProgress:showProgress}):await exportPhoto(s.source,settings);
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
