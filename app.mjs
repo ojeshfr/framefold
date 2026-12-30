@@ -1,5 +1,5 @@
 import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=9';
-import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=11';
+import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=12';
 import {createPreview} from './preview.mjs?v=1';
 import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=2';
 
@@ -51,7 +51,7 @@ function fitPreview(){
 if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(canvasWrap);}
 else window.addEventListener('resize',fitPreview);
 const defaults = {
-  video: () => ({vhs:"off",start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
+  video: () => ({vhs:"off",exposure:0,brightness:100,contrast:100,saturation:100,warmth:0,start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
   photo: () => ({vhs:"off",aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
 };
 const sessions = {
@@ -141,24 +141,24 @@ function frameControls() {
 function buildInspector() {
   const aspect=select('Aspect ratio','aspect',ratios);
   const frame=section('Framing',frameControls());
+  const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
   let essentials, advanced;
   const vhs=segment('Camcorder / VHS','vhs',[['off','Off'],['camcorder','Normal'],['gym','Warm gym'],['night','Night'],['grain','Grainy'],['tape','Tape']],{className:'vhs-presets',count:3});
   if(mode==='video'){
     const direction=select('Direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Reverse ping-pong']]);
     essentials=direction+aspect+range('Speed','speed',.5,3,.05);
     const motion=segment('Easing','feel',[['linear','Linear'],['smooth','Smooth'],['snap','Snap']])+range('Pause at each turn','pause',0,1000,20);
-    advanced=frame+section('Motion',motion);
+    advanced=frame+section('Light and color',light)+section('Motion',motion);
   }else{
     const looks=['Original','Crisp','Warm','Noir'];
     const presets='<div class="control-group looks"><p class="label">Look</p><div class="segmented" style="--count:4" aria-label="Color preset" role="group">'+looks.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>';
     essentials=presets+aspect;
-    const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
     const finish=range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
     advanced=frame+section('Light and color',light)+section('Effects',finish);
   }
   $('inspector-controls').innerHTML=essentials+vhs;
   $('advanced-controls').innerHTML=advanced;
-  $('advanced-hint').textContent=mode==='video'?'Trim, framing and motion':'Framing, light and effects';
+  $('advanced-hint').textContent=mode==='video'?'Framing, motion and color':'Framing, light and effects';
   $('precise-trim').hidden=mode!=='video';
   syncInspector();syncDisabled();
 }

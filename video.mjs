@@ -164,6 +164,39 @@ async function seek(source,time,signal){
  await waitForPicture(v,signal);
  checkAbort(signal);
 }
+export function videoColor(settings={}){
+ return {brightness:clamp(num(settings.brightness,100),25,175)/100,
+ contrast:clamp(num(settings.contrast,100),25,175)/100,
+ saturation:clamp(num(settings.saturation,100),0,200)/100,
+ warmth:clamp(num(settings.warmth,0),-100,100)/100,
+ exposure:clamp(num(settings.exposure,0),-2,2)};
+}
+export function videoColorFilter(c,includeExposure=true){
+ const parts=[];
+ if(c.brightness!==1)parts.push('brightness('+c.brightness+')');
+ if(c.contrast!==1)parts.push('contrast('+c.contrast+')');
+ if(c.saturation!==1)parts.push('saturate('+c.saturation+')');
+ if(includeExposure&&c.exposure!==0)parts.push('brightness('+2**c.exposure+')');
+ return parts.length?parts.join(' '):'none';
+}
+export function adjustVideoPixels(data,c,filtered){
+ const exp=2**c.exposure,w=c.warmth;
+ if(filtered){
+  // Native brightness, contrast and saturation already ran. Only warmth
+  // and exposure remain, using three per-channel 256-entry lookup tables.
+  const red=new Uint8ClampedArray(256),green=new Uint8ClampedArray(256),blue=new Uint8ClampedArray(256);
+  for(let i=0;i<256;i++){red[i]=(i*(1+.21*w)+8*w)*exp;green[i]=i*(1+.035*w)*exp;blue[i]=(i*(1-.25*w)-8*w)*exp}
+  for(let i=0;i<data.length;i+=4){data[i]=red[data[i]];data[i+1]=green[data[i+1]];data[i+2]=blue[data[i+2]]}
+ }else{
+  const b=c.brightness,k=c.contrast,s=c.saturation;
+  for(let i=0;i<data.length;i+=4){
+   let r=(data[i]*b-127.5)*k+127.5,g=(data[i+1]*b-127.5)*k+127.5,bl=(data[i+2]*b-127.5)*k+127.5;
+   const l=.213*r+.715*g+.072*bl;r=l+(r-l)*s;g=l+(g-l)*s;bl=l+(bl-l)*s;
+   data[i]=(r*(1+.21*w)+8*w)*exp;data[i+1]=g*(1+.035*w)*exp;data[i+2]=(bl*(1-.25*w)-8*w)*exp;
+  }
+ }
+ return data;
+}
 function paint(canvas,source,settings={}){
  const ctx=canvas.getContext('2d',{alpha:false});
  if(!ctx)throw new Error('Canvas rendering is unavailable.');
@@ -179,8 +212,13 @@ function paint(canvas,source,settings={}){
  }else{const scale=fit==='contain'?contain:cover;dw=ow*scale;dh=oh*scale}
  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=settings.background||'#111111';ctx.fillRect(0,0,W,H);
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ const color=videoColor(settings), filter=videoColorFilter(color,color.warmth===0);
+ const changed=filter!=='none'||color.warmth!==0;
+ let native=false;
+ if(changed&&typeof ctx.filter==='string'){ctx.filter=filter;native=ctx.filter===filter||filter==='none';if(!native)ctx.filter='none';}
  ctx.translate(W/2,H/2);if(settings.mirror)ctx.scale(-1,1);ctx.rotate(rot*Math.PI/180);
  const rw=swap?dh:dw,rh=swap?dw:dh;ctx.drawImage(source.video,-rw/2,-rh/2,rw,rh);ctx.restore();
+ if(changed&&(!native||color.warmth!==0)){const frame=ctx.getImageData(0,0,W,H);adjustVideoPixels(frame.data,color,native);ctx.putImageData(frame,0,0);}
 }
 // Each source is sought through a single serial queue, including exports and scrubbing.
 export async function drawVideo(canvas,source,settings={},time,signal){
