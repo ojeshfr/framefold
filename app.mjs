@@ -148,7 +148,7 @@ function buildInspector() {
   const vhs=segment('Camcorder / VHS','vhs',[['off','Off'],['camcorder','Normal'],['gym','Warm gym'],['night','Night'],['grain','Grainy'],['tape','Tape']],{className:'vhs-presets',count:3});
   if(mode==='video'){
     const direction=select('Direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Reverse ping-pong']]);
-    essentials=direction+aspect+range('Speed','speed',.5,3,.05);
+    essentials=direction+aspect+select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[18,'18 fps'],[24,'24 fps'],[25,'25 fps'],[30,'30 fps'],[50,'50 fps'],[60,'60 fps']])+range('Speed','speed',.5,3,.05);
     const motion=segment('Easing','feel',[['linear','Linear'],['smooth','Smooth'],['snap','Snap']])+range('Pause at each turn','pause',0,1000,20);
     advanced=frame+section('Light and color',light)+section('Motion',motion);
   }else{
@@ -172,7 +172,6 @@ function buildExportOptions() {
     const tiers=Object.entries(QUALITY_PRESETS).map(([id,p])=>'<button type="button" data-key="tier" data-val="'+id+'"><span class="quality-name">'+p.label+'<small>'+p.note+'</small></span><span class="quality-meta" data-meta="'+id+'"></span></button>').join('');
     const custom=select('Resolution','resolution',[['source','Source size (max 1920 px)'],['1440','Up to 1440p'],['1080','Up to 1080p'],['720','Up to 720p'],['480','Up to 480p'],['360','Up to 360p']])+
       range('Bitrate','bitrate',.25,16,.25)+
-      select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[24,'24 fps'],[30,'30 fps'],[60,'60 fps']])+
       select('Repeats','repeats',[[1,'1 time'],[2,'2 times'],[3,'3 times'],[5,'5 times'],[10,'10 times']]);
     exportOptions.innerHTML='<div class="control-group"><p class="label">Quality</p><div class="quality-list" role="group" aria-label="Quality">'+tiers+'</div></div>'+
       segment('Format','format',[['auto','Auto'],['mp4','MP4'],['webm','WebM'],['gif','GIF']])+
@@ -222,7 +221,7 @@ function syncInspector() {
   const quality=exportOptions.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
   if($('rotation-label'))$('rotation-label').textContent='Rotate '+settings.rotation+'°';
   if($('mirror'))$('mirror').setAttribute('aria-pressed',String(settings.mirror));
-  const fps60=$('ctl-fps')?.querySelector('option[value="60"]');if(fps60)fps60.disabled=settings.format==='gif';
+  $('ctl-fps')?.querySelectorAll('option').forEach(option=>{option.disabled=settings.format==='gif'&&Number(option.value)>30;});
   syncExportSheet();
 }
 const originalSettings=()=>mode==='video'?{...defaults.video(),tier:'original'}:defaults.photo();
