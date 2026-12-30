@@ -222,17 +222,26 @@ function paint(canvas,source,settings={}){
 }
 // Each source is sought through a single serial queue, including exports and scrubbing.
 export async function drawVideo(canvas,source,settings={},time,signal){
+ checkAbort(signal);
  const previous=seekQueues.get(source)||Promise.resolve();
  const operation=previous.catch(()=>{}).then(async()=>{
   checkAbort(signal);
   if(!canvas.width||!canvas.height){const d=videoSize(source,settings);canvas.width=d.width;canvas.height=d.height;}
   if(Number.isFinite(time))await seek(source,time,signal);
   else if(source.video.readyState<2)await seek(source,source.video.currentTime||0,signal);
+  checkAbort(signal);
   paint(canvas,source,settings);
   if(settings.vhs)applyVhs(canvas,Number.isFinite(time)?time:source.video.currentTime||0,settings.vhs);
  });
  seekQueues.set(source,operation);
- await operation;
+ if(!signal)return operation;
+ let abort;
+ const canceled=new Promise((_,reject)=>{
+  abort=()=>reject(abortError());
+  signal.addEventListener('abort',abort,{once:true});
+ });
+ try{await Promise.race([operation,canceled]);}
+ finally{signal.removeEventListener('abort',abort);}
 }
 export function videoMimeCandidates(format='auto',size){
  // Above 720p, ask for an H.264 level that can hold the frame before the generic fallbacks.

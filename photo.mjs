@@ -205,11 +205,11 @@ function canvasBlob(canvas,mime,quality) {
 export async function exportPhoto(image,settings={}) {
   const size=photoSize(image,settings);
   const canvas=document.createElement('canvas');
-  canvas.width=size.width;canvas.height=size.height;
-  const format=String(settings.format||'png').toLowerCase().replace(/^jpg$/,'jpeg');
-  if(!MIME[format])throw new Error('Choose PNG, JPEG or WebP.');
-  drawPhoto(canvas,image,{...settings,background:format==='jpeg' && settings.background==='transparent'?'#ffffff':settings.background});
   try {
+    canvas.width=size.width;canvas.height=size.height;
+    const format=String(settings.format||'png').toLowerCase().replace(/^jpg$/,'jpeg');
+    if(!MIME[format])throw new Error('Choose PNG, JPEG or WebP.');
+    drawPhoto(canvas,image,{...settings,background:format==='jpeg' && settings.background==='transparent'?'#ffffff':settings.background});
     const blob=await canvasBlob(canvas,MIME[format],clamp(number(settings.quality,.92),.01,1));
     return {blob,filename:'framefold-photo-'+size.width+'x'+size.height+'.'+(format==='jpeg'?'jpg':format),...size};
   } finally {canvas.width=1;canvas.height=1;}
