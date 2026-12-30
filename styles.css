@@ -142,6 +142,15 @@ details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
 .advanced>summary small{font-size:12px;font-weight:400;color:var(--subtle)}
 .advanced-body{border-top:1px solid var(--line);padding:18px 16px}
 #advanced-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:28px}
+.preset-library{margin-top:10px}
+.preset-body{display:grid;gap:12px;padding:0 16px 14px}
+.preset-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.preset-field{display:grid;gap:5px;flex:1 1 15rem;min-width:0;color:var(--muted);font-size:.875rem}
+.preset-field :is(input,select){width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--trim-line);border-radius:10px;color:var(--ink);background:var(--well);font-size:1rem}
+.preset-library .button{padding-inline:12px}
+.preset-library .button:active:not(:disabled){filter:brightness(.9)}
+.preset-status{min-height:1.2em;color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
+.preset-status.error{color:var(--danger)}
 .control-section{min-width:0}
 .control-section h3{font-size:14px;letter-spacing:-.01em;font-weight:600;margin-bottom:12px}
 .control-section .control-group,.control-section .control-row{margin-bottom:12px}

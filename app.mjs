@@ -2,6 +2,7 @@ import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} fr
 import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=12';
 import {createPreview} from './preview.mjs?v=1';
 import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=2';
+import {PRESET_KEY, capturePreset, readPresetFile, serializePreset, applyPreset, readPresetLibrary, addPreset, deletePreset} from './presets.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -106,6 +107,7 @@ function syncDisabled() {
   inspector.querySelectorAll('button,input,select').forEach(el=>{
     el.disabled=!ready()||busy||exporting||el.dataset.unsupported==='true';
   });
+  syncPresetActions();
 }
 
 function section(title,body){return '<section class="control-section"><h3>'+title+'</h3>'+body+'</section>';}
@@ -281,7 +283,9 @@ function syncTimeline() {
 function updateMode(next) {
   if(!['video','photo'].includes(next)||busy||exporting)return;
   stopPlayback();
+  if (mode !== next) presetStatus('');
   mode=next;compare=false;clearPreview();
+  renderPresetLibrary();
   try{history.replaceState(null,'','#'+mode)}catch{}
   document.querySelectorAll('.mode').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.mode===mode)));
   const isVideo=mode==='video';
@@ -530,6 +534,147 @@ async function doExport() {
 function cancelExport() {
   if(controller){controller.abort();$('cancel-export').disabled=true;$('cancel-export').textContent='Canceling…';}
 }
+const presetList = $('preset-list');
+const presetDownload = $('preset-download');
+const presetModeLabel = value => value === 'photo' ? 'Photo' : 'Video';
+let savedPresets = [];
+let presetUrl = null;
+let readingPreset = false;
+
+function selectedPreset() {
+  return savedPresets.find(record => record.mode === mode && record.name === presetList.value);
+}
+
+function presetStatus(message, error = false) {
+  const output = $('preset-status');
+  output.textContent = message;
+  output.classList.toggle('error', error);
+}
+
+function syncPresetActions() {
+  const locked = busy || exporting;
+  $('preset-help').hidden = ready();
+  $('preset-help').textContent = 'Open ' + (mode === 'photo' ? 'a photo' : 'a video') + ' to save or apply a look.';
+  const selected = Boolean(selectedPreset());
+  $('preset-name').disabled = $('preset-save').disabled = locked || !ready();
+  presetList.disabled = locked || !selected;
+  $('preset-apply').disabled = locked || !ready() || !selected;
+  $('preset-delete').disabled = locked || !selected;
+  $('preset-upload').disabled = locked || readingPreset;
+  presetDownload.hidden = locked || !presetUrl;
+}
+
+function clearPresetDownload() {
+  if (presetUrl) URL.revokeObjectURL(presetUrl);
+  presetUrl = null;
+  presetDownload.removeAttribute('href');
+  presetDownload.removeAttribute('download');
+}
+
+function syncPresetDownload() {
+  clearPresetDownload();
+  const record = selectedPreset();
+  if (record) {
+    const blob = new Blob([serializePreset(record)], { type: 'application/json' });
+    const slug = record.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    presetUrl = URL.createObjectURL(blob);
+    presetDownload.href = presetUrl;
+    presetDownload.download = ['framefold', record.mode, slug].filter(Boolean).join('-') + '.framefold.json';
+  }
+  syncPresetActions();
+}
+
+function renderPresetLibrary(preferred = presetList.value) {
+  $('preset-mode').textContent = presetModeLabel(mode);
+  const records = savedPresets.filter(record => record.mode === mode);
+  const options = records.map(record => new Option(record.name, record.name));
+  presetList.replaceChildren(...(options.length ? options : [new Option('No saved presets', '')]));
+  if (records.some(record => record.name === preferred)) presetList.value = preferred;
+  syncPresetDownload();
+}
+
+function refreshPresetLibrary() {
+  try {
+    savedPresets = readPresetLibrary(window.localStorage);
+    renderPresetLibrary();
+  } catch {
+    presetStatus('The saved preset library could not be read in this browser.', true);
+  }
+}
+
+function saveToPresetLibrary(record) {
+  savedPresets = addPreset(window.localStorage, record);
+  renderPresetLibrary(record.mode === mode ? record.name : undefined);
+}
+
+$('preset-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (busy || exporting || !ready()) return;
+  const field = $('preset-name');
+  try {
+    const record = capturePreset(mode, field.value, activeSettings());
+    saveToPresetLibrary(record);
+    field.value = '';
+    presetStatus('Saved “' + record.name + '”.');
+  } catch (error) {
+    presetStatus(error instanceof DOMException ? 'This browser could not save the preset.' : error.message, true);
+  }
+});
+
+presetList.addEventListener('change', syncPresetDownload);
+$('preset-apply').addEventListener('click', () => {
+  const record = selectedPreset();
+  if (busy || exporting || !ready() || !record) return;
+  current().settings = applyPreset(mode, activeSettings(), record);
+  if (mode === 'photo') preset = '';
+  compare = false;
+  preview.invalidate();
+  syncInspector();
+  syncMeta();
+  requestRender();
+  presetStatus('Applied “' + record.name + '”.');
+});
+
+$('preset-delete').addEventListener('click', () => {
+  const record = selectedPreset();
+  if (busy || exporting || !record || !window.confirm('Delete “' + record.name + '” from saved presets?')) return;
+  try {
+    savedPresets = deletePreset(window.localStorage, record.mode, record.name);
+    renderPresetLibrary();
+    $('preset-upload').focus();
+    presetStatus('Deleted “' + record.name + '”.');
+  } catch {
+    presetStatus('This browser could not delete the preset.', true);
+  }
+});
+
+$('preset-upload').addEventListener('click', () => $('preset-file').click());
+$('preset-file').addEventListener('change', async () => {
+  const input = $('preset-file');
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || busy || exporting || readingPreset) return;
+  readingPreset = true;
+  syncPresetActions();
+  presetStatus('Reading preset…');
+  try {
+    const record = await readPresetFile(file);
+    saveToPresetLibrary(record);
+    const workspace = presetModeLabel(record.mode);
+    const next = record.mode === mode && ready() ? ' Choose Apply to use it.' : ' Open media in ' + workspace + ' to apply it.';
+    presetStatus('Imported “' + record.name + '” into ' + workspace + '.' + next);
+  } catch (error) {
+    presetStatus(error instanceof DOMException ? 'This browser could not read or save the preset.' : error.message, true);
+  } finally {
+    readingPreset = false;
+    syncPresetActions();
+  }
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === PRESET_KEY || event.key === null) refreshPresetLibrary();
+});
+
 for(const root of controlRoots){
   root.addEventListener('click',event=>{
     const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
@@ -590,9 +735,10 @@ $('done-export').addEventListener('click',()=>exportDialog.close());
 exportDialog.addEventListener('close',()=>{if(exportDialog.open)return;cancelExport();clearExport();exportOptions.innerHTML='';});
 exportDialog.addEventListener('cancel',e=>{if(exporting){e.preventDefault();cancelExport();}});
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,summary,[contenteditable]')||exportDialog.open||exporting||busy||mode!=='video'||!ready())return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,a[href],summary,[contenteditable]')||exportDialog.open||exporting||busy||mode!=='video'||!ready())return;
   if(e.code==='Space'){e.preventDefault();beginPlayback();}
   else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();seekTo(sessions.video.time+(e.code==='ArrowLeft'?-1:1)/sessions.video.settings.fps);}
 });
-window.addEventListener('pagehide',e=>{if(e.persisted)return;clearExport();sessions.video.source?.dispose?.();});
+window.addEventListener('pagehide',e=>{if(e.persisted)return;clearPresetDownload();clearExport();sessions.video.source?.dispose?.();});
+refreshPresetLibrary();
 updateMode(mode);
