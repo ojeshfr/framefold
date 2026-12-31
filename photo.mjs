@@ -83,16 +83,19 @@ function pixelAdjust(ctx,w,h,c,hasFilter) {
     for (let x=0;x<w;x++,i+=4) {
       let r=p[i],g=p[i+1],b=p[i+2];
       if (!hasFilter) {
-        r=(r*c.brightness-127.5)*c.contrast+127.5;
-        g=(g*c.brightness-127.5)*c.contrast+127.5;
-        b=(b*c.brightness-127.5)*c.contrast+127.5;
+        r=clamp(r*c.brightness,0,255);
+        g=clamp(g*c.brightness,0,255);
+        b=clamp(b*c.brightness,0,255);
+        r=clamp((r-127.5)*c.contrast+127.5,0,255);
+        g=clamp((g-127.5)*c.contrast+127.5,0,255);
+        b=clamp((b-127.5)*c.contrast+127.5,0,255);
         const lum=.213*r+.715*g+.072*b;
-        r=lum+(r-lum)*c.saturation;
-        g=lum+(g-lum)*c.saturation;
-        b=lum+(b-lum)*c.saturation;
+        r=clamp(lum+(r-lum)*c.saturation,0,255);
+        g=clamp(lum+(g-lum)*c.saturation,0,255);
+        b=clamp(lum+(b-lum)*c.saturation,0,255);
         if(c.sepia) {
           let sr=.393*r+.769*g+.189*b,sg=.349*r+.686*g+.168*b,sb=.272*r+.534*g+.131*b;
-          r+=(sr-r)*c.sepia;g+=(sg-g)*c.sepia;b+=(sb-b)*c.sepia;
+          r=clamp(r+(sr-r)*c.sepia,0,255);g=clamp(g+(sg-g)*c.sepia,0,255);b=clamp(b+(sb-b)*c.sepia,0,255);
         }
       }
       let gain=exposure;
