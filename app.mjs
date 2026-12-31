@@ -734,6 +734,30 @@ $('stage').addEventListener('dragleave',()=>{dragDepth=Math.max(0,dragDepth-1);i
 $('stage').addEventListener('drop',e=>{e.preventDefault();dragDepth=0;delete $('stage').dataset.dragging;const file=e.dataTransfer?.files?.[0];if(file)void openMedia(file);});
 window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
 window.addEventListener('drop',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
+window.addEventListener('paste',e=>{
+  if(e.defaultPrevented||busy||exporting)return;
+  const el=(e.target instanceof Element?e.target:e.target?.parentElement)||
+    (document.activeElement instanceof Element?document.activeElement:null);
+  if(el&&(el.isContentEditable||el.closest('input,textarea,select,[contenteditable]:not([contenteditable="false" i]),[role="textbox"],[role="combobox"]')))return;
+  if([...document.querySelectorAll('dialog[open],[aria-modal="true"],[role="dialog"]')].some(m=>
+    (m.tagName!=='DIALOG'||m.open)&&!m.closest('[hidden],[aria-hidden="true"]')&&
+    m.getClientRects().length>0&&getComputedStyle(m).visibility!=='hidden'))return;
+  const dt=e.clipboardData;
+  if(!dt)return;
+  const isMediaType=t=>typeof t==='string'&&/^(image|video)\/.+/.test(t);
+  let file=null;
+  for(const f of dt.files||[]){if(isMediaType(f?.type)){file=f;break;}}
+  if(!file){
+    for(const item of dt.items||[]){
+      if(item?.kind!=='file'||(item.type&&!isMediaType(item.type)))continue;
+      const f=item.getAsFile?.();
+      if(isMediaType(f?.type)){file=f;break;}
+    }
+  }
+  if(!file)return;
+  e.preventDefault();
+  void openMedia(file);
+});
 $('play').addEventListener('click',beginPlayback);
 $('rewind').addEventListener('click',()=>seekTo(sessions.video.settings.start));
 $('scrub').addEventListener('input',()=>seekTo($('scrub').value));
