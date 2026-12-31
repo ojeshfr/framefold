@@ -373,8 +373,10 @@ async function decodePhoto(file) {
   }finally{URL.revokeObjectURL(url);}
 }
 function inferFileMode(file){
-  if(file.type.startsWith('image/')||/\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|svg)$/i.test(file.name))return 'photo';
-  if(file.type.startsWith('video/')||/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name))return 'video';
+  if(file.type.startsWith('image/'))return 'photo';
+  if(file.type.startsWith('video/'))return 'video';
+  if(/\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|svg)$/i.test(file.name))return 'photo';
+  if(/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name))return 'video';
   return mode;
 }
 // A backgrounded decoder may never settle. Recover the editor and dispose late video handles.
