@@ -402,7 +402,7 @@ async function openMedia(file=null){
     // An in-flight seek on the old video never settles once it is disposed.
     const old=s.source;void preview.idle().then(()=>old?.dispose?.());
     clearPreview();s.phase=0;
-    s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');
+    s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');s.isSample=!file;
     s.settings=freshSettings(selectedMode,source);
     if(selectedMode==='video')s.time=0;else preset='Original';
     $('advanced').open=false;status('');
@@ -474,6 +474,25 @@ function clearExport(){
   if(exportUrl){URL.revokeObjectURL(exportUrl);exportUrl=null;}
   $('save-file').removeAttribute('href');$('save-file').removeAttribute('download');$('save-file').hidden=true;
 }
+function sourceDownloadFilename(engineName, sourceName, isSample){
+  if(isSample || typeof sourceName!=='string')return engineName;
+  const base=sourceName.split(/[\\/]/).pop().replace(/^[A-Za-z]:/,'')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\uD800-\uDFFF]/gu,'')
+    .normalize('NFC').replace(/^[.\s]+|[.\s]+$/g,'');
+  const dot=base.lastIndexOf('.');
+  const raw=(dot>0?base.slice(0,dot):base).replace(/[<>:"|?*\s]+/g,'-').replace(/-+/g,'-').replace(/\.+/g,'.').replace(/^[.\-]+|[.\-]+$/g,'');
+  const encoder=new TextEncoder();
+  const parts=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(raw),p=>p.segment):Array.from(raw);
+  let stem='',bytes=0,count=0;
+  for(const part of parts){
+    const b=encoder.encode(part).length,n=Array.from(part).length;
+    if(bytes+b>120||count+n>64)break;
+    stem+=part;bytes+=b;count+=n;
+  }
+  stem=stem.replace(/[.\-]+$/g,'');
+  const ext=engineName.lastIndexOf('.');
+  return stem&&ext>0?engineName.slice(0,ext)+'-'+stem+engineName.slice(ext):engineName;
+}
 function prepareDownload(result){
   clearExport();exportUrl=URL.createObjectURL(result.blob);
   $('save-file').href=exportUrl;$('save-file').download=result.filename;$('save-file').hidden=false;
@@ -525,6 +544,7 @@ async function doExport() {
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
     const result=selectedMode==='video'?await exportVideo(s.source,settings,{signal:controller.signal,onProgress:showProgress}):await exportPhoto(s.source,settings);
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
+    result.filename=sourceDownloadFilename(result.filename,s.name,s.isSample);
     prepareDownload(result);showProgress(1);
     $('export-title').textContent='Export ready';
     const original=selectedMode==='video'?s.source.size:0;
