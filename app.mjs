@@ -1,7 +1,7 @@
 import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=11';
 import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=13';
 import {createPreview} from './preview.mjs?v=1';
-import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=2';
+import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=3';
 import {PRESET_KEY, capturePreset, readPresetFile, serializePreset, applyPreset, readPresetLibrary, addPreset, deletePreset} from './presets.mjs?v=2';
 
 const $ = id => document.getElementById(id);

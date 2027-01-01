@@ -38,7 +38,7 @@ export async function preflightLargePhoto(file,device){
  const width=u32(header,16),height=u32(header,20),depth=header[24],kind=header[25];
  if(!width||!height||width>LARGE_EDGE_LIMIT||height>LARGE_EDGE_LIMIT||width*height>LARGE_PIXEL_LIMIT)throw error('Large PNGs must be at most 26 megapixels and 8192 pixels per side. Reduce resolution to import.');
  if(!validDepth[kind]?.includes(depth)||header[26]!==0||header[27]!==0||header[28]>1)throw badPng();
- let offset=33,idat=false,idatEnded=false,plte=false,ancillaryBytes=0;
+ let offset=33,idat=false,idatEnded=false,plte=0,trns=false,ancillaryBytes=0;
  for(let count=0;count<MAX_CHUNKS;count++){
   const b=await bytesAt(file,offset,8),len=u32(b,0),type=name(b);
   if(Date.now()>deadline)throw error('This large PNG took too long to check. Try a smaller file.');
@@ -53,10 +53,13 @@ export async function preflightLargePhoto(file,device){
   }else{
    if(idat)idatEnded=true;
    if(type==='PLTE'){
-    if(idat||plte||len===0||len>768||len%3!==0||[0,4].includes(kind))throw badPng();plte=true;
+    if(idat||plte||trns||len===0||len>768||len%3!==0||[0,4].includes(kind)||(kind===3&&len/3>2**depth))throw badPng();plte=len/3;
    }else{
     // No APNG or compressed ICC/text metadata; limit uncompressed optional metadata.
     if(!SAFE_ANCILLARY.has(type)||len>65536||(ancillaryBytes+=len)>1024*1024)throw badPng();
+    if(type==='tRNS'){
+     if(idat||trns||(kind===0&&len!==2)||(kind===2&&len!==6)||(kind===3&&(!plte||len>plte))||kind===4||kind===6)throw badPng();trns=true;
+    }
    }
   }
   offset=end;
