@@ -9,7 +9,7 @@ const shared = {
   vhs: 'gym', exposure: -.6, brightness: 112, contrast: 132, saturation: 84, warmth: 23,
   aspect: '4:3', fit: 'stretch', stretch: 63, rotation: 90, mirror: true
 };
-const photo = { ...shared, blur: 1.25, sepia: 12, vignette: 10, format: 'jpeg', resolution: '720', quality: .75 };
+const photo = { ...shared, filmEdges:'off', blur: 1.25, sepia: 12, vignette: 10, format: 'jpeg', resolution: '720', quality: .75 };
 const video = { ...shared, mode: 'back', speed: 1.35, feel: 'smooth', pause: 220, start: 2, end: 5, fps: 30, format: 'mp4' };
 const make = (mode = 'photo', name = 'Warm gym') => capturePreset(mode, name, mode === 'photo' ? photo : video);
 
@@ -28,7 +28,7 @@ test('Photo and Video serialize only reusable fields and round-trip', () => {
     assert.deepEqual(parsePreset(json), preset);
     assert.equal(preset.version, 1);
     assert.deepEqual(preset.settings, mode === 'photo' ?
-      { ...shared, blur: 1.25, sepia: 12, vignette: 10 } :
+      { ...shared, filmEdges:'off', blur: 1.25, sepia: 12, vignette: 10 } :
       { ...shared, mode: 'back', speed: 1.35, feel: 'smooth', pause: 220 });
   }
 });

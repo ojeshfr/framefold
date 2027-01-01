@@ -25,7 +25,7 @@ const shared = {
 };
 
 const rules = {
-  photo: { ...shared, vignette: range(0, 100), sepia: range(0, 100), blur: range(0, 12, 4) },
+  photo: { ...shared, filmEdges: choices('off','blue'), vignette: range(0, 100), sepia: range(0, 100), blur: range(0, 12, 4) },
   video: {
     ...shared,
     mode: choices('bounce', 'reverse', 'forward', 'back'),
@@ -63,18 +63,21 @@ function validatePreset(value) {
   }
   if (value.version !== VERSION) throw new Error('This preset version is unsupported.');
   const entries = Object.entries(settingsRules(value.mode));
-  if (!hasExactKeys(value.settings, entries.map(([key]) => key))) {
+  const expected=entries.map(([key]) => key);
+  const settings=value.mode==='photo' && hasExactKeys(value.settings,expected.filter(key=>key!=='filmEdges'))
+    ? {...value.settings,filmEdges:'off'} : value.settings;
+  if (!hasExactKeys(settings, expected)) {
     throw new Error('This preset has missing or unsupported settings.');
   }
   for (const [key, accepts] of entries) {
-    if (!accepts(value.settings[key])) throw new Error('This preset contains an invalid setting.');
+    if (!accepts(settings[key])) throw new Error('This preset contains an invalid setting.');
   }
   return {
     format: FORMAT,
     version: VERSION,
     mode: value.mode,
     name: presetName(value.name),
-    settings: Object.fromEntries(entries.map(([key]) => [key, value.settings[key]]))
+    settings: Object.fromEntries(entries.map(([key]) => [key, settings[key]]))
   };
 }
 
@@ -85,7 +88,7 @@ export function capturePreset(mode, name, settings) {
     version: VERSION,
     mode,
     name,
-    settings: Object.fromEntries(keys.map(key => [key, settings[key]]))
+    settings: Object.fromEntries(keys.map(key => [key, key==='filmEdges' ? (settings[key]??'off') : settings[key]]))
   });
 }
 

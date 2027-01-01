@@ -1,8 +1,8 @@
-import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=9';
+import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=10';
 import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=13';
 import {createPreview} from './preview.mjs?v=1';
 import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=2';
-import {PRESET_KEY, capturePreset, readPresetFile, serializePreset, applyPreset, readPresetLibrary, addPreset, deletePreset} from './presets.mjs?v=1';
+import {PRESET_KEY, capturePreset, readPresetFile, serializePreset, applyPreset, readPresetLibrary, addPreset, deletePreset} from './presets.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -53,7 +53,7 @@ if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(ca
 else window.addEventListener('resize',fitPreview);
 const defaults = {
   video: () => ({vhs:"off",exposure:0,brightness:100,contrast:100,saturation:100,warmth:0,start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
-  photo: () => ({vhs:"off",aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
+  photo: () => ({vhs:"off",filmEdges:'off',aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
 };
 const sessions = {
   video:{source:null,name:'Untitled video',settings:defaults.video(),time:0},
@@ -158,7 +158,7 @@ function buildInspector() {
     const finish=range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
     advanced=frame+section('Light and color',light)+section('Effects',finish);
   }
-  $('inspector-controls').innerHTML=essentials+vhs;
+  $('inspector-controls').innerHTML=essentials+vhs+(mode==='photo'?segment('Film edges','filmEdges',[['off','Off'],['blue','Blue light leak']],{count:2}):'');
   $('advanced-controls').innerHTML=advanced;
   $('advanced-hint').textContent=mode==='video'?'Framing, motion and color':'Framing, light and effects';
   $('precise-trim').hidden=mode!=='video';

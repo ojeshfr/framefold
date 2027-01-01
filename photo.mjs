@@ -148,6 +148,24 @@ export function previewPhotoSettings(settings,previewWidth,outputWidth) {
   return {...settings,blur:number(settings.blur,0)*previewWidth/outputWidth};
 }
 
+// A narrow optical edge burn on the final frame, independent of the VHS grade.
+export function drawFilmEdges(ctx,w,h,style) {
+  if(style!=='blue'||w<2||h<8)return;
+  const depth=Math.max(1,Math.round(Math.min(w,h)*.017));
+  const stops=[[0,'rgba(249,247,218,0.98)'],[.13,'rgba(170,253,255,0.98)'],[.32,'rgba(2,166,255,0.95)'],[.55,'rgba(26,39,235,0.72)'],[.78,'rgba(14,26,185,0.26)'],[1,'rgba(11,20,120,0)']];
+  ctx.save();
+  try {
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.globalAlpha=1;
+    ctx.globalCompositeOperation='source-over';
+    const top=ctx.createLinearGradient(0,0,0,depth);
+    const bottom=ctx.createLinearGradient(0,h,0,h-depth);
+    for(const [ offset,color ] of stops){top.addColorStop(offset,color);bottom.addColorStop(offset,color);}
+    ctx.fillStyle=top;ctx.fillRect(0,0,w,depth);
+    ctx.fillStyle=bottom;ctx.fillRect(0,h-depth,w,depth);
+  } finally {ctx.restore();}
+}
+
 export function drawPhoto(canvas,image,settings={}) {
   if (!canvas?.getContext) throw new Error('Photo preview canvas is unavailable.');
   if (!canvas.width || !canvas.height) {
@@ -189,6 +207,7 @@ export function drawPhoto(canvas,image,settings={}) {
     pixelAdjust(ctx,w,h,c,hasFilter);
     applyGlitch(ctx,canvas,settings);
     if(settings.vhs)applyVhs(canvas,0,settings.vhs);
+    drawFilmEdges(ctx,w,h,settings.filmEdges);
   } finally {
     ctx.restore();
   }
