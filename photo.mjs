@@ -148,19 +148,40 @@ export function previewPhotoSettings(settings,previewWidth,outputWidth) {
   return {...settings,blur:number(settings.blur,0)*previewWidth/outputWidth};
 }
 
-// A narrow optical edge burn on the final frame, independent of the VHS grade.
+// Two separately sampled color profiles, from the outer cream edge inward.
+// The final three samples feather the dark fringe into the underlying photo.
+const BLUE_EDGE_TOP = [
+  [247,240,214],[245,241,216],[242,242,218],[223,244,218],[201,241,215],
+  [174,240,217],[146,237,222],[118,222,223],[87,195,221],[59,164,218],
+  [37,137,209],[26,107,192],[15,78,170],[12,49,146],[4,20,114],
+  [0,4,83],[3,3,58],[3,2,33],[2,1,17],[3,1,4],[3,1,3]
+];
+const BLUE_EDGE_BOTTOM = [
+  [247,240,212],[245,240,215],[233,239,217],[212,237,216],[186,236,211],
+  [161,236,211],[133,229,216],[99,207,213],[66,182,204],[43,155,207],
+  [21,129,201],[5,101,189],[0,75,166],[1,46,141],[1,19,121],
+  [0,4,94],[2,2,72],[3,1,49],[1,0,32],[0,1,12],[2,2,1]
+];
+const EDGE_SPAN = 24;
+function edgePaint(ctx,y0,y1,profile) {
+  const gradient=ctx.createLinearGradient(0,y0,0,y1);
+  for(let i=0;i<profile.length;i++) {
+    gradient.addColorStop(i/(EDGE_SPAN-1),'rgb('+profile[i].join(',')+')');
+  }
+  const tail=profile.at(-1).join(',');
+  for(const [i,alpha] of [[21,.68],[22,.32],[23,0]]) gradient.addColorStop(i/(EDGE_SPAN-1),'rgba('+tail+','+alpha+')');
+  return gradient;
+}
 export function drawFilmEdges(ctx,w,h,style) {
   if(style!=='blue'||w<2||h<8)return;
-  const depth=Math.max(1,Math.round(Math.min(w,h)*.017));
-  const stops=[[0,'rgba(249,247,218,0.98)'],[.13,'rgba(170,253,255,0.98)'],[.32,'rgba(2,166,255,0.95)'],[.55,'rgba(26,39,235,0.72)'],[.78,'rgba(14,26,185,0.26)'],[1,'rgba(11,20,120,0)']];
+  const depth=Math.min(Math.floor(h/2),Math.max(2,Math.round(Math.min(w,h)*EDGE_SPAN/709)));
   ctx.save();
   try {
     ctx.setTransform(1,0,0,1,0,0);
     ctx.globalAlpha=1;
     ctx.globalCompositeOperation='source-over';
-    const top=ctx.createLinearGradient(0,0,0,depth);
-    const bottom=ctx.createLinearGradient(0,h,0,h-depth);
-    for(const [ offset,color ] of stops){top.addColorStop(offset,color);bottom.addColorStop(offset,color);}
+    const top=edgePaint(ctx,.5,depth-.5,BLUE_EDGE_TOP);
+    const bottom=edgePaint(ctx,h-.5,h-depth+.5,BLUE_EDGE_BOTTOM);
     ctx.fillStyle=top;ctx.fillRect(0,0,w,depth);
     ctx.fillStyle=bottom;ctx.fillRect(0,h-depth,w,depth);
   } finally {ctx.restore();}
