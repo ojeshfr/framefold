@@ -1,5 +1,5 @@
-import {applyVhs} from './vhs.mjs?v=1';
-const RATIOS = Object.freeze({'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2});
+import {applyVhs} from './vhs.mjs?v=2';
+const RATIOS = Object.freeze({'1:1':1,'9:16':9/16,'4:5':4/5,'16:9':16/9,'3:2':3/2,'4:3':4/3});
 const MIME = Object.freeze({png:'image/png',jpeg:'image/jpeg',webp:'image/webp'});
 const MAX_AREA = 16 * 1024 * 1024;
 const MAX_EDGE = 8192;
@@ -83,16 +83,19 @@ function pixelAdjust(ctx,w,h,c,hasFilter) {
     for (let x=0;x<w;x++,i+=4) {
       let r=p[i],g=p[i+1],b=p[i+2];
       if (!hasFilter) {
-        r=(r*c.brightness-127.5)*c.contrast+127.5;
-        g=(g*c.brightness-127.5)*c.contrast+127.5;
-        b=(b*c.brightness-127.5)*c.contrast+127.5;
+        r=clamp(r*c.brightness,0,255);
+        g=clamp(g*c.brightness,0,255);
+        b=clamp(b*c.brightness,0,255);
+        r=clamp((r-127.5)*c.contrast+127.5,0,255);
+        g=clamp((g-127.5)*c.contrast+127.5,0,255);
+        b=clamp((b-127.5)*c.contrast+127.5,0,255);
         const lum=.213*r+.715*g+.072*b;
-        r=lum+(r-lum)*c.saturation;
-        g=lum+(g-lum)*c.saturation;
-        b=lum+(b-lum)*c.saturation;
+        r=clamp(lum+(r-lum)*c.saturation,0,255);
+        g=clamp(lum+(g-lum)*c.saturation,0,255);
+        b=clamp(lum+(b-lum)*c.saturation,0,255);
         if(c.sepia) {
           let sr=.393*r+.769*g+.189*b,sg=.349*r+.686*g+.168*b,sb=.272*r+.534*g+.131*b;
-          r+=(sr-r)*c.sepia;g+=(sg-g)*c.sepia;b+=(sb-b)*c.sepia;
+          r=clamp(r+(sr-r)*c.sepia,0,255);g=clamp(g+(sg-g)*c.sepia,0,255);b=clamp(b+(sb-b)*c.sepia,0,255);
         }
       }
       let gain=exposure;
@@ -185,7 +188,7 @@ export function drawPhoto(canvas,image,settings={}) {
     if(!hasFilter && c.blur>0)fallbackBlur(ctx,w,h,c.blur);
     pixelAdjust(ctx,w,h,c,hasFilter);
     applyGlitch(ctx,canvas,settings);
-    if(settings.vhs===true)applyVhs(canvas,0);
+    if(settings.vhs)applyVhs(canvas,0,settings.vhs);
   } finally {
     ctx.restore();
   }
@@ -205,11 +208,11 @@ function canvasBlob(canvas,mime,quality) {
 export async function exportPhoto(image,settings={}) {
   const size=photoSize(image,settings);
   const canvas=document.createElement('canvas');
-  canvas.width=size.width;canvas.height=size.height;
-  const format=String(settings.format||'png').toLowerCase().replace(/^jpg$/,'jpeg');
-  if(!MIME[format])throw new Error('Choose PNG, JPEG or WebP.');
-  drawPhoto(canvas,image,{...settings,background:format==='jpeg' && settings.background==='transparent'?'#ffffff':settings.background});
   try {
+    canvas.width=size.width;canvas.height=size.height;
+    const format=String(settings.format||'png').toLowerCase().replace(/^jpg$/,'jpeg');
+    if(!MIME[format])throw new Error('Choose PNG, JPEG or WebP.');
+    drawPhoto(canvas,image,{...settings,background:format==='jpeg' && settings.background==='transparent'?'#ffffff':settings.background});
     const blob=await canvasBlob(canvas,MIME[format],clamp(number(settings.quality,.92),.01,1));
     return {blob,filename:'framefold-photo-'+size.width+'x'+size.height+'.'+(format==='jpeg'?'jpg':format),...size};
   } finally {canvas.width=1;canvas.height=1;}

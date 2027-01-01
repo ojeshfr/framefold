@@ -3,6 +3,16 @@
 const bytes=(...v)=>Uint8Array.from(v);
 const word=n=>[n&255,n>>>8&255];
 const ascii=s=>Uint8Array.from(s,c=>c.charCodeAt(0));
+const buildNearestLut=(steps,shift)=>{
+ const levels=Array.from({length:steps},(_,k)=>Math.round(k*255/(steps-1)));
+ const lut=new Uint8Array(256);
+ for(let v=0,k=0;v<256;v++){
+  while(k+1<steps&&Math.abs(v-levels[k+1])<Math.abs(v-levels[k]))k++;
+  lut[v]=k<<shift;
+ }
+ return lut;
+};
+const R_LUT=buildNearestLut(8,5),G_LUT=buildNearestLut(8,2),B_LUT=buildNearestLut(4,0);
 function validateDimensions(w,h){
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>1920||h>1920)throw new Error('Invalid GIF dimensions.');
 }
@@ -23,7 +33,7 @@ export function gifFrame(w,h,rgba,delay=4){
  const count=w*h,out=new Uint8Array(Math.ceil((count+Math.ceil(count/200)+4)*9/8)+4);
  let off=0,bits=0,acc=0;
  const emit=code=>{acc|=code<<bits;bits+=9;while(bits>=8){out[off++]=acc&255;acc>>>=8;bits-=8}};
- const index=i=>((rgba[i*4]>>5)<<5)|((rgba[i*4+1]>>5)<<2)|(rgba[i*4+2]>>6);
+ const index=i=>R_LUT[rgba[i*4]]|G_LUT[rgba[i*4+1]]|B_LUT[rgba[i*4+2]];
  const dict=new Map();let next=258,prefix=index(0);emit(256);
  for(let i=1;i<count;i++){
   const suffix=index(i),key=prefix*256+suffix,found=dict.get(key);

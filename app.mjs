@@ -1,7 +1,8 @@
-import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=8';
-import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=10';
+import {drawPhoto, exportPhoto, photoSize, samplePhoto, previewPhotoSettings} from './photo.mjs?v=9';
+import {loadVideo, sampleVideo, drawVideo, exportVideo, videoSize, loopTimes, videoFormats, exportPlan, outputType, videoQuality, QUALITY_PRESETS, effectiveVideoFps, previewFrameIndex, videoImportHint} from './video.mjs?v=13';
 import {createPreview} from './preview.mjs?v=1';
 import {photoImportHint,preflightLargePhoto} from './photo-import.mjs?v=2';
+import {PRESET_KEY, capturePreset, readPresetFile, serializePreset, applyPreset, readPresetLibrary, addPreset, deletePreset} from './presets.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 const themeRoot=document.documentElement,themeButton=$('theme-toggle');
@@ -51,8 +52,8 @@ function fitPreview(){
 if(typeof ResizeObserver==='function'){new ResizeObserver(fitPreview).observe(canvasWrap);}
 else window.addEventListener('resize',fitPreview);
 const defaults = {
-  video: () => ({vhs:false,start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
-  photo: () => ({vhs:false,aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
+  video: () => ({vhs:"off",exposure:0,brightness:100,contrast:100,saturation:100,warmth:0,start:0,end:1,mode:'bounce',speed:1,aspect:'original',fit:'crop',stretch:100,mirror:false,rotation:0,background:'#111111',feel:'linear',pause:0,fps:24,tier:'balanced',resolution:'720',bitrate:0,repeats:1,format:'auto'}),
+  photo: () => ({vhs:"off",aspect:'original',fit:'crop',rotation:0,mirror:false,brightness:100,contrast:100,saturation:100,warmth:0,sepia:0,blur:0,exposure:0,vignette:0,resolution:'full',format:'png',quality:.92,stretch:100,background:'transparent'})
 };
 const sessions = {
   video:{source:null,name:'Untitled video',settings:defaults.video(),time:0},
@@ -106,6 +107,7 @@ function syncDisabled() {
   inspector.querySelectorAll('button,input,select').forEach(el=>{
     el.disabled=!ready()||busy||exporting||el.dataset.unsupported==='true';
   });
+  syncPresetActions();
 }
 
 function section(title,body){return '<section class="control-section"><h3>'+title+'</h3>'+body+'</section>';}
@@ -133,7 +135,7 @@ function range(label,key,min,max,step) {
 function select(label,key,options) {
   return '<label class="control-row" for="ctl-'+key+'">'+label+'<select id="ctl-'+key+'" data-key="'+key+'">'+options.map(([value,text])=>'<option value="'+value+'"'+(String(activeSettings()[key])===String(value)?' selected':'')+'>'+text+'</option>').join('')+'</select></label>';
 }
-const ratios=[['original','Original'],['1:1','Square (1:1)'],['9:16','Portrait (9:16)'],['4:5','Portrait (4:5)'],['16:9','Wide (16:9)'],['3:2','Photo (3:2)']];
+const ratios=[['original','Original'],['1:1','Square (1:1)'],['9:16','Portrait (9:16)'],['4:5','Portrait (4:5)'],['16:9','Wide (16:9)'],['3:2','Photo (3:2)'],['4:3','Camcorder (4:3)']];
 function frameControls() {
   return segment('Fit','fit',[['crop','Crop'],['contain','Fit inside'],['stretch','Stretch']])+range('Stretch amount','stretch',0,100,1)+
     '<div class="control-group"><p class="label">Orientation</p><div class="toggle-row"><button id="rotate" type="button" class="toggle">'+icon('rotate')+'<span id="rotation-label">Rotate</span></button><button id="mirror" type="button" class="toggle" aria-pressed="'+activeSettings().mirror+'">'+icon('flip')+'Mirror</button></div></div>';
@@ -141,24 +143,24 @@ function frameControls() {
 function buildInspector() {
   const aspect=select('Aspect ratio','aspect',ratios);
   const frame=section('Framing',frameControls());
+  const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
   let essentials, advanced;
-  const vhs='<div class="control-group"><p class="label">Tape effect</p><div class="segmented" style="--count:1"><button id="vhs-toggle" type="button" aria-pressed="'+String(activeSettings().vhs===true)+'" title="Soft analog detail, color bleed and tape noise">VHS</button></div></div>';
+  const vhs=segment('Camcorder / VHS','vhs',[['off','Off'],['camcorder','Normal'],['gym','Warm gym'],['night','Night'],['grain','Grainy'],['tape','Tape']],{className:'vhs-presets',count:3});
   if(mode==='video'){
     const direction=select('Direction','mode',[['bounce','Ping-pong'],['reverse','Reverse'],['forward','Forward'],['back','Reverse ping-pong']]);
-    essentials=direction+aspect+range('Speed','speed',.5,3,.05);
+    essentials=direction+aspect+select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[18,'18 fps'],[24,'24 fps'],[25,'25 fps'],[30,'30 fps'],[50,'50 fps'],[60,'60 fps']])+range('Speed','speed',.5,3,.05);
     const motion=segment('Easing','feel',[['linear','Linear'],['smooth','Smooth'],['snap','Snap']])+range('Pause at each turn','pause',0,1000,20);
-    advanced=frame+section('Motion',motion);
+    advanced=frame+section('Light and color',light)+section('Motion',motion);
   }else{
     const looks=['Original','Crisp','Warm','Noir'];
     const presets='<div class="control-group looks"><p class="label">Look</p><div class="segmented" style="--count:4" aria-label="Color preset" role="group">'+looks.map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+(preset===p)+'">'+p+'</button>').join('')+'</div></div>';
     essentials=presets+aspect;
-    const light=range('Exposure','exposure',-2,2,.1)+range('Brightness','brightness',25,175,1)+range('Contrast','contrast',25,175,1)+range('Saturation','saturation',0,200,1)+range('Warmth','warmth',-100,100,1);
     const finish=range('Vignette','vignette',0,100,1)+range('Sepia','sepia',0,100,1)+range('Blur','blur',0,12,.25);
     advanced=frame+section('Light and color',light)+section('Effects',finish);
   }
   $('inspector-controls').innerHTML=essentials+vhs;
   $('advanced-controls').innerHTML=advanced;
-  $('advanced-hint').textContent=mode==='video'?'Trim, framing and motion':'Framing, light and effects';
+  $('advanced-hint').textContent=mode==='video'?'Framing, motion and color':'Framing, light and effects';
   $('precise-trim').hidden=mode!=='video';
   syncInspector();syncDisabled();
 }
@@ -170,7 +172,6 @@ function buildExportOptions() {
     const tiers=Object.entries(QUALITY_PRESETS).map(([id,p])=>'<button type="button" data-key="tier" data-val="'+id+'"><span class="quality-name">'+p.label+'<small>'+p.note+'</small></span><span class="quality-meta" data-meta="'+id+'"></span></button>').join('');
     const custom=select('Resolution','resolution',[['source','Source size (max 1920 px)'],['1440','Up to 1440p'],['1080','Up to 1080p'],['720','Up to 720p'],['480','Up to 480p'],['360','Up to 360p']])+
       range('Bitrate','bitrate',.25,16,.25)+
-      select('Frame rate','fps',[[12,'12 fps'],[15,'15 fps'],[24,'24 fps'],[30,'30 fps'],[60,'60 fps']])+
       select('Repeats','repeats',[[1,'1 time'],[2,'2 times'],[3,'3 times'],[5,'5 times'],[10,'10 times']]);
     exportOptions.innerHTML='<div class="control-group"><p class="label">Quality</p><div class="quality-list" role="group" aria-label="Quality">'+tiers+'</div></div>'+
       segment('Format','format',[['auto','Auto'],['mp4','MP4'],['webm','WebM'],['gif','GIF']])+
@@ -220,8 +221,7 @@ function syncInspector() {
   const quality=exportOptions.querySelector('[data-group="quality"]'); if(quality)quality.hidden=settings.format==='png';
   if($('rotation-label'))$('rotation-label').textContent='Rotate '+settings.rotation+'°';
   if($('mirror'))$('mirror').setAttribute('aria-pressed',String(settings.mirror));
-  if($('vhs-toggle'))$('vhs-toggle').setAttribute('aria-pressed',String(settings.vhs===true));
-  const fps60=$('ctl-fps')?.querySelector('option[value="60"]');if(fps60)fps60.disabled=settings.format==='gif';
+  $('ctl-fps')?.querySelectorAll('option').forEach(option=>{option.disabled=settings.format==='gif'&&Number(option.value)>30;});
   syncExportSheet();
 }
 const originalSettings=()=>mode==='video'?{...defaults.video(),tier:'original'}:defaults.photo();
@@ -282,7 +282,9 @@ function syncTimeline() {
 function updateMode(next) {
   if(!['video','photo'].includes(next)||busy||exporting)return;
   stopPlayback();
+  if (mode !== next) presetStatus('');
   mode=next;compare=false;clearPreview();
+  renderPresetLibrary();
   try{history.replaceState(null,'','#'+mode)}catch{}
   document.querySelectorAll('.mode').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.mode===mode)));
   const isVideo=mode==='video';
@@ -371,8 +373,10 @@ async function decodePhoto(file) {
   }finally{URL.revokeObjectURL(url);}
 }
 function inferFileMode(file){
-  if(file.type.startsWith('image/')||/\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|svg)$/i.test(file.name))return 'photo';
-  if(file.type.startsWith('video/')||/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name))return 'video';
+  if(file.type.startsWith('image/'))return 'photo';
+  if(file.type.startsWith('video/'))return 'video';
+  if(/\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|svg)$/i.test(file.name))return 'photo';
+  if(/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name))return 'video';
   return mode;
 }
 // A backgrounded decoder may never settle. Recover the editor and dispose late video handles.
@@ -400,7 +404,7 @@ async function openMedia(file=null){
     // An in-flight seek on the old video never settles once it is disposed.
     const old=s.source;void preview.idle().then(()=>old?.dispose?.());
     clearPreview();s.phase=0;
-    s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');
+    s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');s.isSample=!file;
     s.settings=freshSettings(selectedMode,source);
     if(selectedMode==='video')s.time=0;else preset='Original';
     $('advanced').open=false;status('');
@@ -472,6 +476,25 @@ function clearExport(){
   if(exportUrl){URL.revokeObjectURL(exportUrl);exportUrl=null;}
   $('save-file').removeAttribute('href');$('save-file').removeAttribute('download');$('save-file').hidden=true;
 }
+function sourceDownloadFilename(engineName, sourceName, isSample){
+  if(isSample || typeof sourceName!=='string')return engineName;
+  const base=sourceName.split(/[\\/]/).pop().replace(/^[A-Za-z]:/,'')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\uD800-\uDFFF]/gu,'')
+    .normalize('NFC').replace(/^[.\s]+|[.\s]+$/g,'');
+  const dot=base.lastIndexOf('.');
+  const raw=(dot>0?base.slice(0,dot):base).replace(/[<>:"|?*\s]+/g,'-').replace(/-+/g,'-').replace(/\.+/g,'.').replace(/^[.\-]+|[.\-]+$/g,'');
+  const encoder=new TextEncoder();
+  const parts=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(raw),p=>p.segment):Array.from(raw);
+  let stem='',bytes=0,count=0;
+  for(const part of parts){
+    const b=encoder.encode(part).length,n=Array.from(part).length;
+    if(bytes+b>120||count+n>64)break;
+    stem+=part;bytes+=b;count+=n;
+  }
+  stem=stem.replace(/[.\-]+$/g,'');
+  const ext=engineName.lastIndexOf('.');
+  return stem&&ext>0?engineName.slice(0,ext)+'-'+stem+engineName.slice(ext):engineName;
+}
 function prepareDownload(result){
   clearExport();exportUrl=URL.createObjectURL(result.blob);
   $('save-file').href=exportUrl;$('save-file').download=result.filename;$('save-file').hidden=false;
@@ -506,10 +529,24 @@ async function doExport() {
   syncDisabled();status('Export in progress…');
   try{
     // An in-flight preview seek uses the same video queue. Let it complete before export.
-    await preview.idle();
+    const signal=controller.signal;
+    let onAbort;
+    try{
+      await Promise.race([
+        preview.idle(),
+        new Promise((_,reject)=>{
+          onAbort=()=>reject(new DOMException('Canceled','AbortError'));
+          signal.addEventListener('abort',onAbort,{once:true});
+          if(signal.aborted)onAbort();
+        })
+      ]);
+    }finally{
+      if(onAbort)signal.removeEventListener('abort',onAbort);
+    }
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
     const result=selectedMode==='video'?await exportVideo(s.source,settings,{signal:controller.signal,onProgress:showProgress}):await exportPhoto(s.source,settings);
     if(controller.signal.aborted)throw new DOMException('Canceled','AbortError');
+    result.filename=sourceDownloadFilename(result.filename,s.name,s.isSample);
     prepareDownload(result);showProgress(1);
     $('export-title').textContent='Export ready';
     const original=selectedMode==='video'?s.source.size:0;
@@ -531,6 +568,147 @@ async function doExport() {
 function cancelExport() {
   if(controller){controller.abort();$('cancel-export').disabled=true;$('cancel-export').textContent='Canceling…';}
 }
+const presetList = $('preset-list');
+const presetDownload = $('preset-download');
+const presetModeLabel = value => value === 'photo' ? 'Photo' : 'Video';
+let savedPresets = [];
+let presetUrl = null;
+let readingPreset = false;
+
+function selectedPreset() {
+  return savedPresets.find(record => record.mode === mode && record.name === presetList.value);
+}
+
+function presetStatus(message, error = false) {
+  const output = $('preset-status');
+  output.textContent = message;
+  output.classList.toggle('error', error);
+}
+
+function syncPresetActions() {
+  const locked = busy || exporting;
+  $('preset-help').hidden = ready();
+  $('preset-help').textContent = 'Open ' + (mode === 'photo' ? 'a photo' : 'a video') + ' to save or apply a look.';
+  const selected = Boolean(selectedPreset());
+  $('preset-name').disabled = $('preset-save').disabled = locked || !ready();
+  presetList.disabled = locked || !selected;
+  $('preset-apply').disabled = locked || !ready() || !selected;
+  $('preset-delete').disabled = locked || !selected;
+  $('preset-upload').disabled = locked || readingPreset;
+  presetDownload.hidden = locked || !presetUrl;
+}
+
+function clearPresetDownload() {
+  if (presetUrl) URL.revokeObjectURL(presetUrl);
+  presetUrl = null;
+  presetDownload.removeAttribute('href');
+  presetDownload.removeAttribute('download');
+}
+
+function syncPresetDownload() {
+  clearPresetDownload();
+  const record = selectedPreset();
+  if (record) {
+    const blob = new Blob([serializePreset(record)], { type: 'application/json' });
+    const slug = record.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    presetUrl = URL.createObjectURL(blob);
+    presetDownload.href = presetUrl;
+    presetDownload.download = ['framefold', record.mode, slug].filter(Boolean).join('-') + '.framefold.json';
+  }
+  syncPresetActions();
+}
+
+function renderPresetLibrary(preferred = presetList.value) {
+  $('preset-mode').textContent = presetModeLabel(mode);
+  const records = savedPresets.filter(record => record.mode === mode);
+  const options = records.map(record => new Option(record.name, record.name));
+  presetList.replaceChildren(...(options.length ? options : [new Option('No saved presets', '')]));
+  if (records.some(record => record.name === preferred)) presetList.value = preferred;
+  syncPresetDownload();
+}
+
+function refreshPresetLibrary() {
+  try {
+    savedPresets = readPresetLibrary(window.localStorage);
+    renderPresetLibrary();
+  } catch {
+    presetStatus('The saved preset library could not be read in this browser.', true);
+  }
+}
+
+function saveToPresetLibrary(record) {
+  savedPresets = addPreset(window.localStorage, record);
+  renderPresetLibrary(record.mode === mode ? record.name : undefined);
+}
+
+$('preset-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (busy || exporting || !ready()) return;
+  const field = $('preset-name');
+  try {
+    const record = capturePreset(mode, field.value, activeSettings());
+    saveToPresetLibrary(record);
+    field.value = '';
+    presetStatus('Saved “' + record.name + '”.');
+  } catch (error) {
+    presetStatus(error instanceof DOMException ? 'This browser could not save the preset.' : error.message, true);
+  }
+});
+
+presetList.addEventListener('change', syncPresetDownload);
+$('preset-apply').addEventListener('click', () => {
+  const record = selectedPreset();
+  if (busy || exporting || !ready() || !record) return;
+  current().settings = applyPreset(mode, activeSettings(), record);
+  if (mode === 'photo') preset = '';
+  compare = false;
+  preview.invalidate();
+  syncInspector();
+  syncMeta();
+  requestRender();
+  presetStatus('Applied “' + record.name + '”.');
+});
+
+$('preset-delete').addEventListener('click', () => {
+  const record = selectedPreset();
+  if (busy || exporting || !record || !window.confirm('Delete “' + record.name + '” from saved presets?')) return;
+  try {
+    savedPresets = deletePreset(window.localStorage, record.mode, record.name);
+    renderPresetLibrary();
+    $('preset-upload').focus();
+    presetStatus('Deleted “' + record.name + '”.');
+  } catch {
+    presetStatus('This browser could not delete the preset.', true);
+  }
+});
+
+$('preset-upload').addEventListener('click', () => $('preset-file').click());
+$('preset-file').addEventListener('change', async () => {
+  const input = $('preset-file');
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || busy || exporting || readingPreset) return;
+  readingPreset = true;
+  syncPresetActions();
+  presetStatus('Reading preset…');
+  try {
+    const record = await readPresetFile(file);
+    saveToPresetLibrary(record);
+    const workspace = presetModeLabel(record.mode);
+    const next = record.mode === mode && ready() ? ' Choose Apply to use it.' : ' Open media in ' + workspace + ' to apply it.';
+    presetStatus('Imported “' + record.name + '” into ' + workspace + '.' + next);
+  } catch (error) {
+    presetStatus(error instanceof DOMException ? 'This browser could not read or save the preset.' : error.message, true);
+  } finally {
+    readingPreset = false;
+    syncPresetActions();
+  }
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === PRESET_KEY || event.key === null) refreshPresetLibrary();
+});
+
 for(const root of controlRoots){
   root.addEventListener('click',event=>{
     const el=event.target.closest('button');if(!el||!ready()||busy||exporting)return;
@@ -538,7 +716,6 @@ for(const root of controlRoots){
     if(el.dataset.preset){choosePreset(el.dataset.preset);return;}
     if(el.id==='rotate')setSetting('rotation',(activeSettings().rotation+90)%360);
     if(el.id==='mirror')setSetting('mirror',!activeSettings().mirror);
-    if(el.id==='vhs-toggle')setSetting('vhs',!activeSettings().vhs);
   });
   root.addEventListener('input',event=>{
     const el=event.target;
@@ -559,6 +736,30 @@ $('stage').addEventListener('dragleave',()=>{dragDepth=Math.max(0,dragDepth-1);i
 $('stage').addEventListener('drop',e=>{e.preventDefault();dragDepth=0;delete $('stage').dataset.dragging;const file=e.dataTransfer?.files?.[0];if(file)void openMedia(file);});
 window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
 window.addEventListener('drop',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault();});
+window.addEventListener('paste',e=>{
+  if(e.defaultPrevented||busy||exporting)return;
+  const el=(e.target instanceof Element?e.target:e.target?.parentElement)||
+    (document.activeElement instanceof Element?document.activeElement:null);
+  if(el&&(el.isContentEditable||el.closest('input,textarea,select,[contenteditable]:not([contenteditable="false" i]),[role="textbox"],[role="combobox"]')))return;
+  if([...document.querySelectorAll('dialog[open],[aria-modal="true"],[role="dialog"]')].some(m=>
+    (m.tagName!=='DIALOG'||m.open)&&!m.closest('[hidden],[aria-hidden="true"]')&&
+    m.getClientRects().length>0&&getComputedStyle(m).visibility!=='hidden'))return;
+  const dt=e.clipboardData;
+  if(!dt)return;
+  const isMediaType=t=>typeof t==='string'&&/^(image|video)\/.+/.test(t);
+  let file=null;
+  for(const f of dt.files||[]){if(isMediaType(f?.type)){file=f;break;}}
+  if(!file){
+    for(const item of dt.items||[]){
+      if(item?.kind!=='file'||(item.type&&!isMediaType(item.type)))continue;
+      const f=item.getAsFile?.();
+      if(isMediaType(f?.type)){file=f;break;}
+    }
+  }
+  if(!file)return;
+  e.preventDefault();
+  void openMedia(file);
+});
 $('play').addEventListener('click',beginPlayback);
 $('rewind').addEventListener('click',()=>seekTo(sessions.video.settings.start));
 $('scrub').addEventListener('input',()=>seekTo($('scrub').value));
@@ -592,9 +793,10 @@ $('done-export').addEventListener('click',()=>exportDialog.close());
 exportDialog.addEventListener('close',()=>{if(exportDialog.open)return;cancelExport();clearExport();exportOptions.innerHTML='';});
 exportDialog.addEventListener('cancel',e=>{if(exporting){e.preventDefault();cancelExport();}});
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,summary,[contenteditable]')||exportDialog.open||exporting||busy||mode!=='video'||!ready())return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target?.matches?.('input,textarea,select,button,a[href],summary,[contenteditable]')||exportDialog.open||exporting||busy||mode!=='video'||!ready())return;
   if(e.code==='Space'){e.preventDefault();beginPlayback();}
   else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();seekTo(sessions.video.time+(e.code==='ArrowLeft'?-1:1)/sessions.video.settings.fps);}
 });
-window.addEventListener('pagehide',e=>{if(e.persisted)return;clearExport();sessions.video.source?.dispose?.();});
+window.addEventListener('pagehide',e=>{if(e.persisted)return;clearPresetDownload();clearExport();sessions.video.source?.dispose?.();});
+refreshPresetLibrary();
 updateMode(mode);
