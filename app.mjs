@@ -401,13 +401,17 @@ async function openMedia(file=null){
     status(file?'Decoding your file.':'Generating an original sample.');syncDisabled();
     source=await boundedOpen(()=>selectedMode==='video'?(file?loadVideo(file):sampleVideo()):(file?decodePhoto(file):samplePhoto()),
       selectedMode==='video'?75000:30000,'Opening this '+selectedMode+' took too long. Try again or choose a different file.');
+    const fresh=freshSettings(selectedMode,source);
+    const pinned=file?pinnedLooks[selectedMode]:null;
+    const nextSettings=pinned?applyPreset(selectedMode,fresh,pinned):fresh;
     // An in-flight seek on the old video never settles once it is disposed.
     const old=s.source;void preview.idle().then(()=>old?.dispose?.());
     clearPreview();s.phase=0;
     s.source=source;s.name=file?file.name:(selectedMode==='video'?'Sample: mountain dusk':'Sample: mountain light');s.isSample=!file;
-    s.settings=freshSettings(selectedMode,source);
-    if(selectedMode==='video')s.time=0;else preset='Original';
-    $('advanced').open=false;status('');
+    s.settings=nextSettings;
+    if(selectedMode==='video')s.time=0;else preset=pinned?'':'Original';
+    $('advanced').open=false;status(pinned?'Applied pinned '+selectedMode+' look.':'');
+    if(pinned)presetStatus('Applied pinned '+selectedMode+' look.');
   }catch(err){source?.dispose?.();status(err.message||'Could not open this file.',true);}
   finally{busy=false;$('loading').hidden=true;buildInspector();syncMeta();requestRender();if(source&&s.source===source)$('doc-name').focus({preventScroll:true});}
 }
@@ -574,6 +578,7 @@ const presetModeLabel = value => value === 'photo' ? 'Photo' : 'Video';
 let savedPresets = [];
 let presetUrl = null;
 let readingPreset = false;
+const pinnedLooks = { video: null, photo: null };
 
 function selectedPreset() {
   return savedPresets.find(record => record.mode === mode && record.name === presetList.value);
@@ -596,6 +601,15 @@ function syncPresetActions() {
   $('preset-delete').disabled = locked || !selected;
   $('preset-upload').disabled = locked || readingPreset;
   presetDownload.hidden = locked || !presetUrl;
+  const pinButton = $('preset-pin');
+  const pinned = Boolean(pinnedLooks[mode]);
+  pinButton.setAttribute('aria-pressed', String(pinned));
+  pinButton.classList.toggle('primary', pinned);
+  pinButton.classList.toggle('secondary', !pinned);
+  pinButton.disabled = locked || (!pinned && !ready());
+  $('preset-pin-status').textContent = pinned
+    ? presetModeLabel(mode) + ' look pinned. New files reuse it; trim and export settings start fresh. Click again to unpin.'
+    : 'Pin a snapshot of this look for new ' + mode + ' files in this session.';
 }
 
 function clearPresetDownload() {
@@ -652,6 +666,24 @@ $('preset-form').addEventListener('submit', event => {
     presetStatus('Saved “' + record.name + '”.');
   } catch (error) {
     presetStatus(error instanceof DOMException ? 'This browser could not save the preset.' : error.message, true);
+  }
+});
+
+$('preset-pin').addEventListener('click', () => {
+  if (busy || exporting) return;
+  if (pinnedLooks[mode]) {
+    pinnedLooks[mode] = null;
+    syncPresetActions();
+    presetStatus('Unpinned ' + mode + ' look. New ' + mode + ' imports use defaults.');
+    return;
+  }
+  if (!ready()) return;
+  try {
+    pinnedLooks[mode] = capturePreset(mode, 'Pinned session look', activeSettings());
+    syncPresetActions();
+    presetStatus('Pinned ' + mode + ' look snapshot for new ' + mode + ' imports. Session only; edits do not change it.');
+  } catch (error) {
+    presetStatus(error?.message || 'Could not pin the current look.', true);
   }
 });
 

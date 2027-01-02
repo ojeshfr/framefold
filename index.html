@@ -95,6 +95,10 @@
 <button id="preset-upload" class="button secondary" type="button">Import preset</button>
 <input id="preset-file" type="file" accept=".json,application/json" hidden>
 </div>
+<div class="preset-row">
+<button id="preset-pin" class="button secondary" type="button" aria-pressed="false" aria-describedby="preset-pin-status">Pin current look</button>
+</div>
+<p id="preset-pin-status" class="preset-status">Pin a snapshot of this look for new video files in this session.</p>
 <p id="preset-help" class="preset-status">Open a video to save or apply a look.</p>
 <p id="preset-status" class="preset-status" role="status"></p>
 </div>
@@ -111,5 +115,5 @@
 <div id="export-status" hidden><p id="export-description" aria-live="polite">Your file is rendered on this device.</p><progress id="export-progress" max="100" value="0" aria-label="Export progress"></progress><p id="export-percent" class="export-percent">0%</p><a id="save-file" class="button primary" hidden>Save file</a><button id="cancel-export" type="button" class="button secondary">Cancel</button><button id="back-export" type="button" class="button secondary" hidden>Change settings</button><button id="done-export" type="button" class="button ghost" hidden>Done</button></div>
 </dialog>
 <noscript><div class="noscript">Framefold needs JavaScript to edit media on your device.</div></noscript>
-<script type="module" src="./app.mjs?v=19"></script>
+<script type="module" src="./app.mjs?v=20"></script>
 </body></html>
