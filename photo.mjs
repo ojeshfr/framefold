@@ -253,6 +253,20 @@ export async function exportPhoto(image,settings={}) {
     const format=String(settings.format||'png').toLowerCase().replace(/^jpg$/,'jpeg');
     if(!MIME[format])throw new Error('Choose PNG, JPEG or WebP.');
     drawPhoto(canvas,image,{...settings,background:format==='jpeg' && (settings.background===null || settings.background==='transparent')?'#ffffff':settings.background});
+    if(format==='jpeg') {
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      if(!ctx) throw new Error('This browser could not create a photo canvas.');
+      ctx.save();
+      try {
+        ctx.setTransform(1,0,0,1,0,0);
+        ctx.globalAlpha=1;
+        ctx.globalCompositeOperation='destination-over';
+        if(typeof ctx.filter==='string') ctx.filter='none';
+        ctx.shadowColor='rgba(0,0,0,0)';
+        ctx.fillStyle='#ffffff';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+      } finally { ctx.restore(); }
+    }
     const blob=await canvasBlob(canvas,MIME[format],clamp(number(settings.quality,.92),.01,1));
     return {blob,filename:'framefold-photo-'+size.width+'x'+size.height+'.'+(format==='jpeg'?'jpg':format),...size};
   } finally {canvas.width=1;canvas.height=1;}
