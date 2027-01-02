@@ -2,7 +2,7 @@
 
 A local-first photo and motion studio. Reframe footage, turn clips into reversible loops, and tune photographs directly in your browser.
 
-**[Open Framefold](https://ojeshfr.github.io/framefold/)**
+**[Open Framefold](https://framefold-eta.vercel.app/)**
 
 ## Features
 
