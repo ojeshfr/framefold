@@ -1,0 +1,5 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../photo.mjs',import.meta.url),'utf8');const a=source.indexOf('export async function exportPhoto('),b=source.indexOf('function seeded(',a);const fn=new Function('document','photoSize','MIME','drawPhoto','canvasBlob','clamp','number',source.slice(a,b).replace('export async function','async function')+';return exportPhoto');
+test('JPEG exports both transparent background representations on white matte',async()=>{const seen=[];const canvas={width:0,height:0};const run=fn({createElement:()=>canvas},()=>({width:8,height:6}),{png:'image/png',jpeg:'image/jpeg',webp:'image/webp'},(_c,_i,s)=>seen.push(s.background),async(c,mime)=>({mime}),(x,l,h)=>Math.max(l,Math.min(h,x)),(x,d)=>Number.isFinite(x)?x:d);for(const [format,background,want] of [['jpg',null,'#ffffff'],['jpeg','transparent','#ffffff'],['jpeg','#123456','#123456'],['jpeg',undefined,undefined],['png',null,null],['webp','transparent','transparent']]){await run({}, {format,background});assert.equal(seen.at(-1),want);assert.equal(canvas.width,1);}});
