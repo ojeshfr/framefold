@@ -5,7 +5,10 @@ export function createPreview({snapshot,draw,publish,fail,release=()=>{},schedul
   let generation=0,pending=false,scheduled=false,running=false,waiting=[];
   function queue(){
     if(scheduled||running)return;
-    scheduled=true;schedule(run);
+    scheduled=true;
+    let entered=false;
+    try { schedule(()=>{entered=true;return run();}); }
+    catch(error) { if(!entered)scheduled=false; throw error; }
   }
   async function run(){
     scheduled=false;running=true;pending=false;
@@ -20,10 +23,13 @@ export function createPreview({snapshot,draw,publish,fail,release=()=>{},schedul
     }catch(error){
       if(started===generation)fail(job,error);
     }finally{
-      if(surface)release(surface);
-      running=false;
-      waiting.splice(0).forEach(resolve=>resolve());
-      if(pending)queue();
+      try {
+        if(surface)release(surface);
+      } finally {
+        running=false;
+        waiting.splice(0).forEach(resolve=>resolve());
+        if(pending)queue();
+      }
     }
   }
   return {

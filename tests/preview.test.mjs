@@ -86,3 +86,6 @@ test('playback resumes on the current frame and keeps the ping-pong leg it was o
   assert.equal(previewFrameIndex(times, .7), 2);
   assert.equal(previewFrameIndex([], 1), 0);
 });
+
+test('throwing release cannot wedge later preview requests or idle',async()=>{const frames=[],shown=[];let throws=true;const p=createPreview({snapshot:()=>1,draw:async()=>({}),publish:()=>shown.push(1),fail:()=>{},schedule:f=>frames.push(f),release:()=>{if(throws){throws=false;throw Error('release failed')}}});p.request();await assert.rejects(frames.shift()(),/release failed/);assert.equal(p.busy(),false);await p.idle();p.request();await frames.shift()();assert.deepEqual(shown,[1,1]);});
+test('failed schedule can be retried',async()=>{const frames=[];let throws=true;const p=createPreview({snapshot:()=>1,draw:async()=>({}),publish:()=>{},fail:()=>{},schedule:f=>{if(throws){throws=false;throw Error('schedule failed')}frames.push(f)}});assert.throws(()=>p.request(),/schedule failed/);p.request();assert.equal(frames.length,1);await frames.shift()();assert.equal(p.busy(),false);});
