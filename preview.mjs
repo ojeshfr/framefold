@@ -6,9 +6,9 @@ export function createPreview({snapshot,draw,publish,fail,release=()=>{},schedul
   function queue(){
     if(scheduled||running)return;
     scheduled=true;
-    let entered=false;
-    try { schedule(()=>{entered=true;return run();}); }
-    catch(error) { if(!entered)scheduled=false; throw error; }
+    let entered=false,canceled=false;
+    try { schedule(()=>{if(canceled)return;entered=true;return run();}); }
+    catch(error) { if(!entered){canceled=true;scheduled=false;} throw error; }
   }
   async function run(){
     scheduled=false;running=true;pending=false;
@@ -23,13 +23,23 @@ export function createPreview({snapshot,draw,publish,fail,release=()=>{},schedul
     }catch(error){
       if(started===generation)fail(job,error);
     }finally{
+      let cleanupFailed=false,cleanupError;
       try {
         if(surface)release(surface);
+      } catch(error) {
+        cleanupFailed=true;cleanupError=error;
       } finally {
         running=false;
         waiting.splice(0).forEach(resolve=>resolve());
-        if(pending)queue();
+        if(pending){
+          try { queue(); }
+          catch(error){
+            if(cleanupFailed)throw new AggregateError([cleanupError,error],'Preview cleanup and scheduling failed.');
+            throw error;
+          }
+        }
       }
+      if(cleanupFailed)throw cleanupError;
     }
   }
   return {

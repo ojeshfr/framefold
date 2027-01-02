@@ -89,3 +89,18 @@ test('playback resumes on the current frame and keeps the ping-pong leg it was o
 
 test('throwing release cannot wedge later preview requests or idle',async()=>{const frames=[],shown=[];let throws=true;const p=createPreview({snapshot:()=>1,draw:async()=>({}),publish:()=>shown.push(1),fail:()=>{},schedule:f=>frames.push(f),release:()=>{if(throws){throws=false;throw Error('release failed')}}});p.request();await assert.rejects(frames.shift()(),/release failed/);assert.equal(p.busy(),false);await p.idle();p.request();await frames.shift()();assert.deepEqual(shown,[1,1]);});
 test('failed schedule can be retried',async()=>{const frames=[];let throws=true;const p=createPreview({snapshot:()=>1,draw:async()=>({}),publish:()=>{},fail:()=>{},schedule:f=>{if(throws){throws=false;throw Error('schedule failed')}frames.push(f)}});assert.throws(()=>p.request(),/schedule failed/);p.request();assert.equal(frames.length,1);await frames.shift()();assert.equal(p.busy(),false);});
+test('a scheduler that enqueues then throws cannot start an orphan draw',async()=>{
+  const frames=[],shown=[];let throws=true,finish;
+  const p=createPreview({snapshot:()=>1,draw:()=>new Promise(resolve=>{finish=resolve;}),publish:()=>shown.push(1),fail:()=>{},schedule:f=>{frames.push(f);if(throws){throws=false;throw Error('post-enqueue');}}});
+  assert.throws(()=>p.request(),/post-enqueue/);p.request();assert.equal(frames.length,2);
+  const orphan=frames.shift()();assert.equal(p.busy(),false);
+  const current=frames.shift()();assert.equal(p.busy(),true);
+  finish({});await Promise.all([orphan,current]);assert.deepEqual(shown,[1]);assert.equal(p.busy(),false);
+});
+test('simultaneous release and follow-up scheduling failures retain both errors',async()=>{
+  const frames=[];let scheduleThrows=false,releaseThrows=true;
+  const p=createPreview({snapshot:()=>1,draw:async()=>{p.request();return {};},publish:()=>{},fail:()=>{},release:()=>{if(releaseThrows){releaseThrows=false;throw Error('release failed');}},schedule:f=>{if(scheduleThrows)throw Error('schedule failed');frames.push(f);}});
+  p.request();scheduleThrows=true;
+  await assert.rejects(frames.shift()(),error=>error instanceof AggregateError&&error.errors.map(e=>e.message).join(',')==='release failed,schedule failed');
+  assert.equal(p.busy(),false);await p.idle();
+});
